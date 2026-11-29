@@ -3,6 +3,7 @@ import {
   currentProfile,
   handleApiError,
   internalRoles,
+  managementRoles,
   supabaseAdminFetch,
   tablePath
 } from "../../_supabaseAdmin.js";
@@ -17,6 +18,7 @@ const MAX_CONTEXT_LENGTH = 12000;
 const HISTORICAL_CONTEXT_LIMIT = 120;
 const HISTORICAL_CONTEXT_TIMEOUT_MS = 3500;
 const ANTHROPIC_TIMEOUT_MS = 25000;
+const ANALYTICS_MESSAGE_LIMIT = 10000;
 
 function cleanText(value, maxLength = MAX_MESSAGE_LENGTH) {
   return String(value || "").trim().slice(0, maxLength);
@@ -127,6 +129,130 @@ function isGreetingPrompt(value) {
   return /^(?:hi|hello|hey|good\s+(?:morning|afternoon|evening)|howdy)[!.?,\s]*$/i.test(String(value || "").trim());
 }
 
+function isAnalyticsPrompt(value) {
+  return /\b(?:analytics?|dashboard|how\s+many|count|waiting\s+(?:for\s+)?(?:a\s+)?reply|unanswered|overdue|breakdown|metrics?|pipeline|response\s+time|activity|totals?|stages?|leads?\s+by|clients?\s+by|requests?\s+by|messages?\s+by|(?:leads?|clients?|requests?|proposals?|mnda|messages?)\s+(?:count|total|are|is))\b/i.test(String(value || ""));
+}
+
+function analyticsStage(status) {
+  const normalized = String(status || "new").trim().toLowerCase();
+  if (normalized === "quote_sent") return "scoping";
+  if (["agreement_pending", "agreement_acknowledged"].includes(normalized)) return "agreement";
+  if (["remediation", "client_fixes", "delivered", "tracker_uploaded"].includes(normalized)) return "in_progress";
+  if (normalized === "documentation_issued") return "closed";
+  return normalized || "new";
+}
+
+function analyticsDate(value) {
+  const date = value ? new Date(value) : null;
+  return date && !Number.isNaN(date.getTime()) ? date.toISOString() : "";
+}
+
+function analyticsRowsByKey(rows, key) {
+  return (rows || []).reduce((result, row) => {
+    if (row?.[key]) result.set(row[key], row);
+    return result;
+  }, new Map());
+}
+
+async function loadAnalyticsSnapshot(profile) {
+  const [requests, clients, assignments] = await Promise.all([
+    supabaseAdminFetch(tablePath(
+      "requests",
+      `?select=id,client_id,title,status,created_at,updated_at,due_date,closed_at&order=updated_at.desc&limit=${ANALYTICS_MESSAGE_LIMIT}`
+    )),
+    supabaseAdminFetch(tablePath(
+      "clients",
+      `?select=id,name,status,created_at&order=created_at.desc&limit=${ANALYTICS_MESSAGE_LIMIT}`
+    )),
+    managementRoles.has(profile.role)
+      ? Promise.resolve([])
+      : supabaseAdminFetch(tablePath(
+        "request_assignments",
+        `?select=request_id&or=(profile_id.eq.${encodeURIComponent(profile.id)},user_id.eq.${encodeURIComponent(profile.id)})&limit=${ANALYTICS_MESSAGE_LIMIT}`
+      ))
+  ]);
+
+  const assignmentIds = new Set((assignments || []).map((row) => row?.request_id).filter(Boolean));
+  const allRequests = Array.isArray(requests) ? requests : [];
+  const scopedRequests = managementRoles.has(profile.role)
+    ? allRequests
+    : allRequests.filter((request) => assignmentIds.has(request.id));
+  const scopedRequestIds = new Set(scopedRequests.map((request) => request.id));
+  const allClients = Array.isArray(clients) ? clients : [];
+  const scopedClientIds = new Set(scopedRequests.map((request) => request.client_id).filter(Boolean));
+  const scopedClients = managementRoles.has(profile.role)
+    ? allClients
+    : allClients.filter((client) => scopedClientIds.has(client.id));
+
+  const messages = await supabaseAdminFetch(tablePath(
+    "request_messages",
+    `?select=request_id,created_at,is_internal,sender_id,external_sender_email,source,profiles(role,full_name)&order=created_at.desc&limit=${ANALYTICS_MESSAGE_LIMIT}`
+  ));
+  const scopedMessages = (messages || []).filter((message) => scopedRequestIds.has(message?.request_id));
+  const latestPublicMessageByRequest = new Map();
+  for (const message of scopedMessages) {
+    if (!message?.request_id || message.is_internal || latestPublicMessageByRequest.has(message.request_id)) continue;
+    latestPublicMessageByRequest.set(message.request_id, message);
+  }
+
+  const requestById = analyticsRowsByKey(scopedRequests, "id");
+  const clientById = analyticsRowsByKey(scopedClients, "id");
+  const waiting = [];
+  let latestMessageAt = "";
+  for (const message of scopedMessages) {
+    const createdAt = analyticsDate(message.created_at);
+    if (createdAt && (!latestMessageAt || createdAt > latestMessageAt)) latestMessageAt = createdAt;
+  }
+
+  for (const [requestId, message] of latestPublicMessageByRequest) {
+    const request = requestById.get(requestId);
+    if (!request) continue;
+    if (["closed", "cancelled"].includes(analyticsStage(request.status))) continue;
+    const senderRole = String(message.profiles?.role || "").toLowerCase();
+    const isInbound = Boolean(message.external_sender_email || message.source === "proton" || senderRole === "client");
+    if (!isInbound) continue;
+    const receivedAt = analyticsDate(message.created_at);
+    waiting.push({
+      client: clientById.get(request.client_id)?.name || "Unknown client",
+      request: request.title || "Untitled request",
+      requestId: request.id,
+      receivedAt,
+      hoursWaiting: receivedAt ? Math.max(0, Math.round((Date.now() - new Date(receivedAt).getTime()) / 3600000)) : null
+    });
+  }
+  waiting.sort((left, right) => String(right.receivedAt).localeCompare(String(left.receivedAt)));
+
+  const byStage = scopedRequests.reduce((result, request) => {
+    const stage = analyticsStage(request.status);
+    result[stage] = (result[stage] || 0) + 1;
+    return result;
+  }, {});
+  const signedOrActive = scopedClients.filter((client) => ["signed", "active", "ongoing"].includes(String(client.status || "").toLowerCase())).length;
+  const leads = scopedClients.filter((client) => !["signed", "active", "ongoing"].includes(String(client.status || "").toLowerCase())).length;
+
+  return {
+    generatedAt: new Date().toISOString(),
+    scope: managementRoles.has(profile.role) ? "all dashboard records" : "records assigned to the signed-in team member",
+    clients: {
+      total: scopedClients.length,
+      signedOrActive,
+      leads
+    },
+    requests: {
+      total: scopedRequests.length,
+      byStage,
+      waitingForReply: waiting.length,
+      waitingClientCount: new Set(waiting.map((item) => item.client)).size,
+      noConversation: scopedRequests.filter((request) => !latestPublicMessageByRequest.has(request.id)).length,
+      waiting: waiting.slice(0, 50)
+    },
+    messages: {
+      total: scopedMessages.length,
+      latestMessageAt
+    }
+  };
+}
+
 function assistantSystemPrompt() {
   return `You are the AI Assistant inside a client-management dashboard.
 
@@ -138,6 +264,8 @@ Rules:
 - Do not mention or identify other clients. Do not reveal private data from examples.
 - Never invent prices, timelines, commitments, legal terms, or project facts.
 - If the context is insufficient, clearly list what is unanswered or needs confirmation.
+- For analytics questions, treat the live analytics snapshot as the source of truth. State its snapshot time and scope, and never invent counts.
+- “Waiting for our reply” means the latest non-internal message is an inbound client or Proton message. Internal notes do not count as a reply.
 - Drafts are suggestions only. Never claim that a message was sent and never send email.
 - Do not create, edit, or delete records from this chat yet; describe the proposed action and ask for confirmation instead.
 - Use concise, professional language suitable for a client-facing reply.`;
@@ -182,11 +310,24 @@ export async function POST(request) {
     }
 
     const wantsLeadCreation = isLeadCreationPrompt(prompt);
-    const historicalContext = wantsLeadCreation
+    const wantsAnalytics = isAnalyticsPrompt(prompt);
+    let analyticsSnapshot = null;
+    if (wantsAnalytics && !wantsLeadCreation) {
+      try {
+        analyticsSnapshot = await loadAnalyticsSnapshot(profile);
+      } catch (error) {
+        console.error("[AI Assistant] live analytics unavailable", error);
+        return apiJson({
+          error: "Live dashboard analytics could not be loaded right now. Please try again shortly."
+        }, 503);
+      }
+    }
+    const historicalContext = wantsLeadCreation || wantsAnalytics
       ? ""
       : await relatedConversationContext(`${prompt}\n${suppliedContext}`);
     const contextBlock = [
       !wantsLeadCreation && suppliedContext ? `Current dashboard context:\n${suppliedContext}` : "",
+      analyticsSnapshot ? `Live analytics snapshot (generated ${analyticsSnapshot.generatedAt}, scope: ${analyticsSnapshot.scope}):\n${JSON.stringify(analyticsSnapshot)}` : "",
       historicalContext ? `Similar approved conversation examples:\n${historicalContext}` : ""
     ].filter(Boolean).join("\n\n");
 
@@ -266,7 +407,8 @@ export async function POST(request) {
 
     return apiJson({
       message: answer || "I could not generate a response from the available context.",
-      model: payload.model || process.env.ANTHROPIC_MODEL || DEFAULT_MODEL
+      model: payload.model || process.env.ANTHROPIC_MODEL || DEFAULT_MODEL,
+      ...(analyticsSnapshot ? { analytics: analyticsSnapshot } : {})
     });
   } catch (error) {
     return handleApiError(error);
