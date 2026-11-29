@@ -111,6 +111,8 @@ const state = {
   aiAssistantExpanded: false,
   aiAssistantDraft: "",
   aiAssistantMessages: [],
+  aiAssistantLeadDraft: null,
+  aiAssistantLeadDraftMissing: [],
   aiAssistantLoading: false,
   editingClientId: null,
   editingRequestId: null,
@@ -4412,6 +4414,29 @@ function aiAssistantResponseMarkup(value) {
   return output.join("") || `<p>${escapeHtml(value || "")}</p>`;
 }
 
+function aiAssistantLeadDraftMarkup(draft, missingFields = []) {
+  const missing = Array.isArray(missingFields) ? missingFields : [];
+  const canCreate = canManageRequests() && !missing.length;
+  const rows = [
+    ["Organization", draft.organizationName],
+    ["Contact", draft.contactName],
+    ["Email", draft.contactEmail],
+    ["Invoice email", draft.invoiceEmail],
+    ["Request", draft.title],
+    ["Service", draft.serviceType],
+    ["Description", draft.description]
+  ].filter(([, value]) => value);
+  return `
+    <section class="ai-assistant-lead-draft" aria-label="Extracted lead draft">
+      <strong>Extracted lead</strong>
+      <dl>${rows.map(([label, value]) => `<div><dt>${escapeHtml(label)}</dt><dd>${escapeHtml(value)}</dd></div>`).join("")}</dl>
+      ${missing.length ? `<p class="ai-assistant-lead-missing">Missing: ${escapeHtml(missing.join(", "))}</p>` : ""}
+      ${!canManageRequests() ? `<p class="ai-assistant-lead-missing">Only an owner or project manager can create leads.</p>` : ""}
+      <button class="primary" type="button" data-ai-create-lead ${canCreate ? "" : "disabled"}>Create Lead</button>
+    </section>
+  `;
+}
+
 function aiAssistantWidget() {
   if (!state.session || !internalRoles.includes(state.profile?.role)) return "";
 
@@ -4441,6 +4466,7 @@ function aiAssistantWidget() {
         <div class="ai-assistant-messages" data-ai-assistant-messages aria-live="polite">
           ${body}
           ${state.aiAssistantLoading ? `<div class="ai-assistant-message assistant"><span class="ai-assistant-message-role">AI Assistant</span><p class="ai-assistant-thinking">Thinking…</p></div>` : ""}
+          ${state.aiAssistantLeadDraft ? aiAssistantLeadDraftMarkup(state.aiAssistantLeadDraft, state.aiAssistantLeadDraftMissing) : ""}
         </div>
         <form class="ai-assistant-form" data-ai-assistant-form>
           <label class="sr-only" for="aiAssistantPrompt">Ask the AI Assistant</label>
@@ -4480,11 +4506,56 @@ function attachAiAssistantEvents() {
   });
   if (prompt && !state.aiAssistantLoading) prompt.focus();
 
+  const createLeadButton = document.querySelector("[data-ai-create-lead]");
+  createLeadButton?.addEventListener("click", async () => {
+    const draft = state.aiAssistantLeadDraft;
+    if (!draft || !canManageRequests() || state.aiAssistantLeadDraftMissing.length) return;
+    await withActionLock("ai-create-lead", createLeadButton, async () => {
+      try {
+        const createdClient = await createClient({
+          name: draft.organizationName,
+          contactName: draft.contactName,
+          email: draft.contactEmail,
+          billingEmail: draft.invoiceEmail || draft.contactEmail,
+          status: "unsigned"
+        });
+        const createdRequest = await createRequest({
+          clientId: createdClient.id,
+          title: draft.title,
+          description: draft.description,
+          serviceType: draft.serviceType,
+          dueDate: "",
+          ownerId: state.profile.id,
+          status: "new"
+        });
+        await createMessage(
+          createdRequest.id,
+          state.profile.id,
+          serviceVersionMessage({ versionLabel: "Services v1", services: draft.serviceType }),
+          { notify: false }
+        );
+        state.aiAssistantLeadDraft = null;
+        state.aiAssistantLeadDraftMissing = [];
+        state.aiAssistantMessages = [
+          ...(state.aiAssistantMessages || []),
+          { role: "assistant", content: `Lead created for ${draft.organizationName}. It is now in Lead Management as a new lead.` }
+        ];
+        await loadPortalData();
+        showToast("Lead created from the email.");
+        render();
+      } catch (error) {
+        showAppError(error, "Create lead from AI Assistant");
+      }
+    });
+  });
+
   form.addEventListener("submit", async (event) => {
     event.preventDefault();
     const text = String(prompt?.value || "").trim();
     if (!text || state.aiAssistantLoading) return;
     state.aiAssistantDraft = "";
+    state.aiAssistantLeadDraft = null;
+    state.aiAssistantLeadDraftMissing = [];
 
     state.aiAssistantMessages = [
       ...(state.aiAssistantMessages || []),
@@ -4502,11 +4573,15 @@ function attachAiAssistantEvents() {
         ...state.aiAssistantMessages,
         { role: "assistant", content: response.message || "I could not generate a response." }
       ];
+      state.aiAssistantLeadDraft = response.leadDraft || null;
+      state.aiAssistantLeadDraftMissing = response.missingLeadFields || [];
     } catch (error) {
       state.aiAssistantMessages = [
         ...state.aiAssistantMessages,
         { role: "assistant", content: friendlyErrorMessage(error) }
       ];
+      state.aiAssistantLeadDraft = null;
+      state.aiAssistantLeadDraftMissing = [];
     } finally {
       state.aiAssistantLoading = false;
       render();
@@ -6200,6 +6275,10 @@ function resetSessionState() {
   state.ccContactDrafts = {};
   state.signatureDraft = {};
   state.pendingActions = new Set();
+  state.aiAssistantDraft = "";
+  state.aiAssistantMessages = [];
+  state.aiAssistantLeadDraft = null;
+  state.aiAssistantLeadDraftMissing = [];
   state.selectedRequestId = null;
   state.selectedSignatureDocumentId = null;
   state.requestClientSelection = null;
