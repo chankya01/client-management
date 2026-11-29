@@ -2799,6 +2799,7 @@ function proposalViewerModal() {
           </div>
         </header>
         <div class="proposal-viewer-document" data-proposal-viewer-document>
+          ${details.includeMnda ? `<section class="proposal-preview-mnda"><h2>Mutual Confidentiality and Non-Disclosure Agreement</h2>${renderMndaTerms(details)}</section>` : ""}
           ${renderAgreementTerms(details)}
         </div>
       </section>
@@ -3198,7 +3199,10 @@ function agreementDetailsFromFormData(formData, request) {
     trackerRequirement: textValue("trackerRequirement"),
     validationIncluded: textValue("validationIncluded"),
     technicalSupportIncluded: textValue("technicalSupportIncluded"),
-    vpatIncluded: textValue("vpatIncluded")
+    vpatIncluded: textValue("vpatIncluded"),
+    includeMnda: formData.has("includeMnda")
+      ? formData.get("includeMnda") === "on"
+      : state.signatureDraft?.includeMnda === true
   };
 }
 
@@ -3373,7 +3377,10 @@ function proposalBuilderPreview(request) {
         </div>
       </div>
       <div class="proposal-builder-preview-document" data-proposal-preview-document>
-        <div data-proposal-preview-output>${renderAgreementTerms(draft, { editable: true })}</div>
+        <div data-proposal-preview-output>
+          ${draft.includeMnda ? `<section class="proposal-preview-mnda"><h2>Mutual Confidentiality and Non-Disclosure Agreement</h2>${renderMndaTerms(draft)}</section>` : ""}
+          ${renderAgreementTerms(draft, { editable: true })}
+        </div>
       </div>
     </section>
   `;
@@ -3465,6 +3472,10 @@ function signatureDocumentsPage() {
           <input type="hidden" name="title" value="${escapeHtml(draft.title || "Accessibility Services Proposal")}" />
           <input type="hidden" name="documentPurpose" value="signature" />
           ${proposalHiddenFields(selectedRequest)}
+          <label class="checkbox-field proposal-mnda-toggle">
+            <input type="checkbox" name="includeMnda" ${draft.includeMnda !== false ? "checked" : ""} />
+            <span><strong>Include Mutual Confidentiality and Non-Disclosure Agreement (MNDA)</strong><small>The MNDA will appear immediately before the Agreement tab and will be covered by the same signature.</small></span>
+          </label>
           </div>
           ${proposalBuilderChat(selectedRequest)}
           ${proposalBuilderPreview(selectedRequest)}
@@ -3633,6 +3644,124 @@ function parseAgreementDetailsFromSnapshot(agreement, payload) {
     trackerRequirement: "required-if-validation",
     validationIncluded: "yes"
   };
+}
+
+function renderMndaTerms(details = {}) {
+  const client = cleanAgreementText(details.clientLegalName) || "Client";
+  const effectiveDate = details.agreementDate || todayIsoDate();
+  const paragraph = (text) => `<p>${escapeHtml(text)}</p>`;
+  const list = (items) => agreementBulletList(items);
+
+  return `
+    <div class="proposal-terms-content proposal-mnda-content">
+      <p class="agreement-intro">This Mutual Confidentiality and Non-Disclosure Agreement (this "Agreement"), effective ${escapeHtml(effectiveDate)} (the "Effective Date"), is entered into by and between Accessible.org, LLC ("Company"), a Texas LLC with its principal place of business at 770 Broadway Street Ste 104 #1126, San Antonio, Texas 78209, and ${escapeHtml(client)} ("Client").</p>
+
+      <h3>Purpose</h3>
+      ${paragraph("The parties wish to share Confidential Information (as defined below) in connection with accessibility consulting services to be provided by Company to Client, which may include accessibility audit, VPAT, user testing, and related services (the \"Purpose\").")}
+
+      <h3>Nature of Services and Scope of Access</h3>
+      ${paragraph("The services contemplated under this Agreement are evaluative and consultative. Company evaluates digital assets that Client has made, or intends to make, available to an audience, including websites, web applications, mobile applications, software, and documents.")}
+      ${paragraph("The assets evaluated are, by their nature and purpose, intended for audience access rather than maintained as confidential.")}
+      ${paragraph("Company does not access, and is not engaged to access, Client's internal networks, private databases, source code repositories, employee communications, backend systems, customer data, or other non-public infrastructure.")}
+      ${paragraph("The only exception is to the extent Client expressly provides such access in writing and directs Company to perform work involving such access.")}
+      ${paragraph("Company does not independently collect, store, process, or transmit personally identifiable information, protected health information, financial account data, or other regulated or sensitive data in connection with the Purpose. To the extent any such data is embedded in materials Client provides or directs Company to evaluate, Company's interaction is limited to what is necessary to perform the services.")}
+      ${paragraph("Client acknowledges and agrees that:")}
+      ${list([
+        "Company's access to Client's Confidential Information is limited to what Client affirmatively provides or to which Client affirmatively grants access.",
+        "Client is solely responsible for determining what information, materials, and access to provide to Company in connection with the Purpose.",
+        "Company shall not be deemed to have accessed, collected, received, or disclosed any information that Client did not actually provide to Company or to which Client did not actually grant Company access."
+      ])}
+      ${paragraph("If Client inadvertently provides materials containing Confidential Information that Client did not intend to share, Client shall promptly notify Company in writing, and Company shall take reasonable steps to return or destroy such materials and refrain from further use.")}
+
+      <h3>Confidential Information</h3>
+      ${paragraph("\"Confidential Information\" means any non-public information disclosed by either party (the \"Discloser\") to the other party (the \"Recipient\") that is designated as confidential or that, given the nature of the information or the circumstances surrounding its disclosure, reasonably should be considered confidential.")}
+      ${paragraph("Confidential Information includes, but is not limited to:")}
+      ${list([
+        "business plans, methods, and practices;",
+        "personnel, customers, and suppliers;",
+        "inventions, processes, methods, products, patent applications, and other proprietary rights;",
+        "specifications, drawings, sketches, models, samples, tools, computer programs, technical information, or other related information;",
+        "financial information and pricing; and",
+        "other non-public information relating to the Discloser's business disclosed in connection with the Purpose."
+      ])}
+      ${paragraph("For purposes of enforcement of this Agreement, information shall be treated as Confidential Information only if the Discloser has identified it in writing as confidential at or before the time of disclosure, or a reasonable person, given the nature and circumstances of the disclosure, would understand it to be confidential.")}
+      ${paragraph("The Discloser's internal classification, labeling, or treatment of information as confidential is not binding on the Recipient unless communicated to the Recipient in writing at or before disclosure. Written identification may be made by email, including an email from Client identifying a digital asset as confidential or as not yet released to its intended audience.")}
+      ${paragraph("Notwithstanding the foregoing, Confidential Information does not include digital assets, web content, web applications, mobile applications, documents, or other materials that the Discloser has made available to the public or to end users generally, or information contained within such assets.")}
+      ${paragraph("Assets that have not yet been released, or that are restricted to internal or limited audiences, remain eligible for treatment as Confidential Information under this Agreement. The technical accessibility or non-accessibility of any asset at the time of evaluation does not render it Confidential Information.")}
+
+      <h3>Exceptions</h3>
+      ${paragraph("The obligations under this Agreement shall not apply to any information that:")}
+      ${list([
+        "was rightfully known to the Recipient prior to receipt from the Discloser;",
+        "is or becomes publicly available through no fault of the Recipient;",
+        "is rightfully received by the Recipient from a third party without a duty of confidentiality;",
+        "is independently developed by the Recipient without the use of Discloser's Confidential Information; or",
+        "is required to be disclosed by law, provided that the Recipient gives the Discloser prompt written notice of that requirement prior to disclosure, to the extent legally permitted, and assists in obtaining an order protecting the information from public disclosure."
+      ])}
+
+      <h3>Obligations</h3>
+      ${paragraph("The Recipient shall:")}
+      ${list([
+        "hold the Discloser's Confidential Information in confidence and protect it using at least the same degree of care it uses to protect its own confidential information, and in no event less than reasonable care;",
+        "use Confidential Information only in connection with the Purpose; and",
+        "not disclose Confidential Information to any third party, except to its employees and contractors who have a need to know such information in connection with the Purpose and who are bound by confidentiality obligations at least as protective as those in this Agreement."
+      ])}
+      ${paragraph("The Recipient remains responsible for compliance with this Agreement by any person to whom it discloses Confidential Information under this section.")}
+
+      <h3>Residual Knowledge</h3>
+      ${paragraph("Nothing in this Agreement shall restrict either party's use of general knowledge, skills, and experience retained in the unaided memory of its personnel who have had access to Confidential Information, provided that such use does not involve disclosure of specific Confidential Information.")}
+
+      <h3>Term</h3>
+      ${paragraph("This Agreement shall commence on the Effective Date and continue for a period of two (2) years. The confidentiality obligations for Confidential Information disclosed during the term shall terminate upon expiration of this Agreement.")}
+
+      <h3>Return of Materials</h3>
+      ${paragraph("Upon the Discloser's written request, the Recipient shall delete the Discloser's Confidential Information in its possession within a reasonable time. The Recipient has no obligation to return any materials and no obligation to delete any materials absent such a request.")}
+      ${paragraph("Notwithstanding any request, the Recipient may retain copies to the extent required by applicable law or by bona fide document retention policies applied consistently to the Recipient's records generally. Any retained information remains subject to the confidentiality obligations of this Agreement for the remainder of the term.")}
+
+      <h3>No License</h3>
+      ${paragraph("Nothing in this Agreement is intended to grant any rights to either party under any patent, copyright, trade secret, or other intellectual property right, nor shall this Agreement grant any party any rights in or to the other party's Confidential Information except as expressly set forth herein.")}
+
+      <h3>No Warranty</h3>
+      ${paragraph("All Confidential Information is provided \"as is\" without warranty of any kind, express or implied. The Discloser shall not be liable for any damages arising from the Recipient's use of Confidential Information provided hereunder.")}
+
+      <h3>Remedies</h3>
+      ${paragraph("Each party acknowledges that any breach of this Agreement may cause irreparable harm to the other party for which monetary damages may be inadequate. Accordingly, either party may seek injunctive relief for any threatened or actual breach of this Agreement.")}
+
+      <h3>Non-Solicitation</h3>
+      ${paragraph("During the term of this Agreement and for a period of two (2) years thereafter, neither party, nor any of its affiliates, shall, without the prior written consent of the other party, directly or indirectly solicit, recruit, induce, or encourage any employee or contractor of the other party or its affiliates who was involved in activities related to the Purpose to leave their employment or engagement.")}
+      ${paragraph("This restriction does not apply to:")}
+      ${list([
+        "general solicitations that are not specifically targeted at such employees or contractors,",
+        "employees or contractors who respond to such general solicitations, or",
+        "employees or contractors who independently seek employment or engagement without any solicitation prohibited by this section."
+      ])}
+
+      <h3>General Provisions</h3>
+      <h4>Governing Law</h4>
+      ${paragraph("This Agreement shall be governed by and construed in accordance with the laws of the State of Texas, without regard to its conflicts of law principles. Each party irrevocably submits to the exclusive jurisdiction of the state and federal courts located in Bexar County, Texas.")}
+      <h4>Entire Agreement</h4>
+      ${paragraph("This Agreement constitutes the entire agreement between the parties with respect to its subject matter and supersedes all previous agreements, whether oral or written, with respect to that subject matter. If the parties enter into a services agreement, this Agreement is incorporated into that services agreement by reference and continues to govern Confidential Information. In the event of a conflict between this Agreement and the services agreement, the services agreement controls.")}
+      <h4>Amendment</h4>
+      ${paragraph("This Agreement may only be modified by a written amendment signed by authorized representatives of both parties.")}
+      <h4>Assignment</h4>
+      ${paragraph("Neither party may assign this Agreement without the prior written consent of the other party; provided, however, that either party may assign this Agreement without such consent to an affiliate or to a successor in interest in connection with a merger, reorganization, or sale of all or substantially all of its assets.")}
+      <h4>Severability</h4>
+      ${paragraph("If any provision of this Agreement is found to be unenforceable, such provision shall be limited or deleted to the minimum extent necessary so that the remaining provisions remain in full force and effect.")}
+      <h4>Waiver</h4>
+      ${paragraph("The failure of either party to enforce any right or provision of this Agreement shall not constitute a waiver of that right or provision unless acknowledged and agreed to in writing.")}
+      <h4>Notices</h4>
+      ${paragraph("All notices shall be in writing and delivered by email to the address the receiving party has designated for notices (or, absent a designation, the address it regularly uses to correspond with the sending party). A notice is deemed received on the first business day after it is sent unless the sending party receives a delivery failure message. Each party is responsible for monitoring its designated address.")}
+
+      <h3>Signatures</h3>
+      ${paragraph("In witness whereof, the parties have executed this Agreement as of the Effective Date. The signature fields in the Agreement tab apply to this MNDA and the Services Agreement when both are included.")}
+      <h4>Accessible.org, LLC</h4>
+      <div class="provider-signature-block">
+        <div class="provider-signature" role="img" aria-label="Signature of Kris Rivenburgh">Kris Rivenburgh</div>
+        <div class="provider-signature-line" aria-hidden="true"></div>
+        <p><strong>Name:</strong> Kris Rivenburgh<br /><strong>Title:</strong> Founder, Accessible.org<br /><strong>Date:</strong> ${escapeHtml(effectiveDate)}</p>
+      </div>
+    </div>
+  `;
 }
 
 function multilineParagraph(value) {
@@ -4004,7 +4133,7 @@ function renderPublicSignature() {
   const signedAt = payload.recipient?.signed_at
     || [...(payload.events || [])].reverse().find((event) => event.event_type === "signed")?.created_at
     || "";
-  const proposalPages = ["services", "training", "about", "terms"];
+  const proposalPages = ["services", "training", "about", ...(agreementDetails.includeMnda ? ["mnda"] : []), "terms"];
   const activeProposalPage = proposalPages.includes(state.publicProposalPage) ? state.publicProposalPage : "services";
   state.publicProposalPage = activeProposalPage;
   const proposalSectionClass = (page) => `proposal-section${page === activeProposalPage ? "" : " proposal-section-hidden"}`;
@@ -4019,6 +4148,7 @@ function renderPublicSignature() {
           ${proposalNavButton("services", "Services")}
           ${proposalNavButton("training", "Training")}
           ${proposalNavButton("about", "About")}
+          ${agreementDetails.includeMnda ? proposalNavButton("mnda", "MNDA") : ""}
           ${proposalNavButton("terms", alreadySigned ? "Agreement" : "Terms")}
         </nav>
       </aside>
@@ -4265,8 +4395,17 @@ function renderPublicSignature() {
           </div>
         </section>
 
+        ${agreementDetails.includeMnda ? `
+        <section class="${proposalSectionClass("mnda")} proposal-mnda-section" id="mnda">
+          <h2>Mutual Confidentiality and Non-Disclosure Agreement</h2>
+          <p class="proposal-section-lede">This mutual confidentiality agreement protects non-public information shared while Accessible.org evaluates and advises on the requested accessibility services.</p>
+          ${renderMndaTerms(agreementDetails)}
+        </section>
+        ` : ""}
+
         <section class="${proposalSectionClass("terms")} proposal-terms-section" id="terms">
           <h2>Accessibility Services Agreement</h2>
+          ${agreementDetails.includeMnda ? `<p class="proposal-section-lede">This proposal includes the MNDA shown in the preceding tab. The signature below applies to both documents.</p>` : ""}
           ${renderAgreementTerms(agreementDetails)}
           <div class="proposal-authorized-row">
             <span>Duly authorized, for and on behalf of the Customer</span>
@@ -5118,6 +5257,7 @@ function attachEvents() {
       const details = parseAgreementDetailsFromSnapshot(documentToEdit.agreement || {}, { document: documentToEdit });
       state.signatureDraft = {
         ...details,
+        includeMnda: details.includeMnda === true,
         title: documentToEdit.title || "Accessibility Services Proposal",
         clientId: request.client_id,
         requestId: request.id,
@@ -5283,6 +5423,7 @@ function attachEvents() {
     signatureDocumentForm.addEventListener("change", (event) => {
       if (event.target?.type === "file") return;
       signatureDraftFromForm(signatureDocumentForm);
+      if (event.target?.name === "includeMnda") render();
     });
     signatureDocumentForm.addEventListener("focusout", () => {
       signatureDraftFromForm(signatureDocumentForm);
