@@ -1479,25 +1479,35 @@ export async function requestProtonInboundSync(requestId = "") {
 }
 
 export async function askAiAssistant({ messages = [], context = "" } = {}) {
-  const controller = new AbortController();
-  const timeout = window.setTimeout(() => controller.abort(), 30000);
-
-  try {
-    return await appApi("/ai/chat", {
-      method: "POST",
-      body: JSON.stringify({ messages, context }),
-      signal: controller.signal
-    });
-  } catch (error) {
-    if (error?.name === "AbortError") {
-      throw new Error("AI Assistant timed out. Please try a shorter question.");
+  const maxAttempts = 2;
+  for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
+    const controller = new AbortController();
+    const timeout = window.setTimeout(() => controller.abort(), 30000);
+    try {
+      return await appApi("/ai/chat", {
+        method: "POST",
+        body: JSON.stringify({ messages, context }),
+        signal: controller.signal
+      });
+    } catch (error) {
+      if (error?.name === "AbortError") {
+        throw new Error("AI Assistant timed out. Please try a shorter question.");
+      }
+      const message = String(error?.message || "").toLowerCase();
+      const transientConnectionError = error instanceof TypeError
+        || message.includes("could not reach the server")
+        || /server api failed: (502|503)/i.test(message);
+      if (transientConnectionError && attempt < maxAttempts) {
+        await new Promise((resolve) => window.setTimeout(resolve, 700));
+        continue;
+      }
+      if (error instanceof TypeError) {
+        throw new Error("AI Assistant could not reach the server after a retry. Please check the deployment and try again.");
+      }
+      throw error;
+    } finally {
+      window.clearTimeout(timeout);
     }
-    if (error instanceof TypeError) {
-      throw new Error("AI Assistant could not reach the server. Please check the deployment and try again.");
-    }
-    throw error;
-  } finally {
-    window.clearTimeout(timeout);
   }
 }
 
