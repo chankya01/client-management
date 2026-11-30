@@ -114,6 +114,7 @@ const state = {
   aiAssistantLeadDraft: null,
   aiAssistantLeadDraftMissing: [],
   aiAssistantLoading: false,
+  aiAssistantSessionId: 0,
   editingClientId: null,
   editingRequestId: null,
   editingTeamId: null,
@@ -4629,6 +4630,12 @@ function attachAiAssistantEvents() {
 
   document.querySelector("[data-ai-assistant-close]")?.addEventListener("click", () => {
     state.aiAssistantOpen = false;
+    state.aiAssistantSessionId += 1;
+    state.aiAssistantDraft = "";
+    state.aiAssistantMessages = [];
+    state.aiAssistantLeadDraft = null;
+    state.aiAssistantLeadDraftMissing = [];
+    state.aiAssistantLoading = false;
     render();
   });
 
@@ -4700,6 +4707,7 @@ function attachAiAssistantEvents() {
       ...(state.aiAssistantMessages || []),
       { role: "user", content: text }
     ];
+    const sessionId = state.aiAssistantSessionId;
     state.aiAssistantLoading = true;
     render();
 
@@ -4708,6 +4716,7 @@ function attachAiAssistantEvents() {
         messages: state.aiAssistantMessages,
         context: aiAssistantContext()
       });
+      if (sessionId !== state.aiAssistantSessionId) return;
       state.aiAssistantMessages = [
         ...state.aiAssistantMessages,
         { role: "assistant", content: response.message || "I could not generate a response." }
@@ -4715,6 +4724,7 @@ function attachAiAssistantEvents() {
       state.aiAssistantLeadDraft = response.leadDraft || null;
       state.aiAssistantLeadDraftMissing = response.missingLeadFields || [];
     } catch (error) {
+      if (sessionId !== state.aiAssistantSessionId) return;
       state.aiAssistantMessages = [
         ...state.aiAssistantMessages,
         { role: "assistant", content: friendlyErrorMessage(error) }
@@ -4722,6 +4732,7 @@ function attachAiAssistantEvents() {
       state.aiAssistantLeadDraft = null;
       state.aiAssistantLeadDraftMissing = [];
     } finally {
+      if (sessionId !== state.aiAssistantSessionId) return;
       state.aiAssistantLoading = false;
       render();
     }
@@ -6420,6 +6431,7 @@ function resetSessionState() {
   state.aiAssistantMessages = [];
   state.aiAssistantLeadDraft = null;
   state.aiAssistantLeadDraftMissing = [];
+  state.aiAssistantSessionId = 0;
   state.selectedRequestId = null;
   state.selectedSignatureDocumentId = null;
   state.requestClientSelection = null;
