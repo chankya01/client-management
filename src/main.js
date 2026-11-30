@@ -4744,6 +4744,11 @@ function render() {
   const previousWindowScroll = window.scrollY;
   const previousPreviewScroll = document.querySelector("[data-proposal-preview-document]")?.scrollTop || 0;
   const previousViewerScroll = document.querySelector("[data-proposal-viewer-document]")?.scrollTop || 0;
+  const previousAssistantMessages = document.querySelector("[data-ai-assistant-messages]");
+  const previousAssistantScroll = previousAssistantMessages?.scrollTop || 0;
+  const previousAssistantAtBottom = previousAssistantMessages
+    ? previousAssistantMessages.scrollHeight - previousAssistantMessages.clientHeight - previousAssistantMessages.scrollTop < 24
+    : false;
 
   if (state.loading) {
     root.innerHTML = `<main class="signin-shell"><section class="signin-card">${brandLogo("signin")}<p class="helper center-text">Loading ${APP_NAME}...</p></section>${toastHtml()}</main>`;
@@ -4828,6 +4833,12 @@ function render() {
     if (preview) preview.scrollTop = previousPreviewScroll;
     const viewer = document.querySelector("[data-proposal-viewer-document]");
     if (viewer) viewer.scrollTop = previousViewerScroll;
+    const assistantMessages = document.querySelector("[data-ai-assistant-messages]");
+    if (assistantMessages) {
+      assistantMessages.scrollTop = previousAssistantAtBottom
+        ? assistantMessages.scrollHeight
+        : previousAssistantScroll;
+    }
   });
 }
 

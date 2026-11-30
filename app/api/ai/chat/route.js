@@ -260,8 +260,11 @@ async function loadAnalyticsSnapshot(profile) {
     const request = requestById.get(requestId);
     if (!request) continue;
     if (["closed", "cancelled"].includes(analyticsStage(request.status))) continue;
-    const senderRole = String(message.profiles?.role || "").toLowerCase();
-    const isInbound = Boolean(message.external_sender_email || message.source === "proton" || senderRole === "client");
+    const senderProfile = Array.isArray(message.profiles) ? message.profiles[0] : message.profiles;
+    const senderRole = String(senderProfile?.role || "").toLowerCase();
+    const messageSource = String(message.source || "").toLowerCase();
+    const isInbound = !internalRoles.has(senderRole)
+      && Boolean(message.external_sender_email || messageSource === "proton" || senderRole === "client");
     if (!isInbound) continue;
     const receivedAt = analyticsDate(message.created_at);
     waiting.push({
