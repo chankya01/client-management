@@ -89,6 +89,58 @@ function parseLeadDraft(value) {
   return null;
 }
 
+function leadInputFromMessages(messages) {
+  return cleanText(
+    messages
+      .filter((message) => message.role === "user")
+      .slice(-3)
+      .map((message) => message.content)
+      .join("\n\n"),
+    MAX_CONTEXT_LENGTH
+  );
+}
+
+function extractLabeledLeadDraft(value) {
+  const source = String(value || "");
+  const nameMatch = source.match(/(?:^|\n)\s*Name:\s*([^\n]+)/i);
+  const emailMatch = source.match(/(?:^|\n)\s*Email:\s*([^\n\s]+)/i);
+  const messageMatch = source.match(/(?:^|\n)\s*Message:\s*([\s\S]*?)(?=\n\s*Received\s*:|$)/i);
+  if (!nameMatch || !emailMatch || !messageMatch) return null;
+
+  const rawName = cleanText(nameMatch[1], 160);
+  const organizationMatch = rawName.match(/\(([^)]+)\)\s*$/);
+  const contactName = cleanText(
+    organizationMatch ? rawName.slice(0, organizationMatch.index).trim() : rawName,
+    160
+  );
+  const message = cleanText(messageMatch[1], 2000);
+  const organizationFromMessage = message.match(/\b(?:i(?:'m| am)\s+with|from|at)\s+([A-Z][A-Za-z0-9&.'-]*(?:\s+[A-Z][A-Za-z0-9&.'-]*){0,5})/);
+  const organizationName = cleanText(
+    organizationMatch?.[1] || organizationFromMessage?.[1]?.replace(/\s+(?:an?|the)\s*$/i, "") || "",
+    240
+  );
+  const serviceMatch = message.match(/\b(WCAG\s+[\d.]+\s+[A-Z]{2,3}[^.\n]*?(?:audit|assessment)[^.\n]*)/i);
+  const serviceType = cleanText(
+    serviceMatch?.[1] || (/(?:accessibility|a11y)\s+audit/i.test(message) ? "Accessibility audit" : ""),
+    240
+  );
+  const titleMatch = message.match(/\b(?:looking\s+for|request(?:ing)?|need(?:s)?|seeking|would\s+like)\s+(?:an?|the)\s+([^.!?\n]{12,140})/i);
+  const title = cleanText(
+    titleMatch?.[1] || serviceType || "New accessibility services request",
+    240
+  ).replace(/\s+and\s+would\s+like\s+a\s+quote\s*$/i, "");
+
+  return {
+    organizationName,
+    contactName,
+    contactEmail: cleanText(emailMatch[1], 320),
+    invoiceEmail: "",
+    title,
+    description: message,
+    serviceType
+  };
+}
+
 async function relatedConversationContext(prompt) {
   try {
     let timeoutId;
@@ -310,6 +362,29 @@ export async function POST(request) {
     }
 
     const wantsLeadCreation = isLeadCreationPrompt(prompt);
+    const leadInput = wantsLeadCreation ? leadInputFromMessages(messages) : "";
+    const localLeadDraft = wantsLeadCreation ? extractLabeledLeadDraft(leadInput) : null;
+    if (localLeadDraft) {
+      const requiredFields = [
+        ["organizationName", "organization name"],
+        ["contactName", "contact name"],
+        ["contactEmail", "contact email"],
+        ["title", "request title"],
+        ["description", "request description"],
+        ["serviceType", "service type"]
+      ];
+      const missingLeadFields = requiredFields
+        .filter(([field]) => !localLeadDraft[field])
+        .map(([, label]) => label);
+      return apiJson({
+        message: missingLeadFields.length
+          ? `I extracted a lead draft, but it still needs: ${missingLeadFields.join(", ")}. Please provide those details before creating it.`
+          : "I extracted these lead details. Review them and click Create Lead to save the organization and request.",
+        leadDraft: localLeadDraft,
+        missingLeadFields,
+        model: "local-lead-extractor"
+      });
+    }
     const wantsAnalytics = isAnalyticsPrompt(prompt);
     let analyticsSnapshot = null;
     if (wantsAnalytics && !wantsLeadCreation) {
@@ -348,7 +423,9 @@ export async function POST(request) {
           system: wantsLeadCreation ? leadExtractionSystemPrompt() : assistantSystemPrompt(),
           messages: [
             ...(contextBlock ? [{ role: "user", content: `Use this context when relevant:\n${contextBlock}` }] : []),
-            ...(wantsLeadCreation ? [{ role: "user", content: prompt }] : messages)
+            ...(wantsLeadCreation
+              ? [{ role: "user", content: leadInput || prompt }]
+              : messages)
           ]
         }),
         cache: "no-store",
