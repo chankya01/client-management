@@ -90,10 +90,13 @@ function parseLeadDraft(value) {
 }
 
 function leadInputFromMessages(messages) {
+  const userMessages = messages.filter((message) => message.role === "user");
+  const lastMessage = userMessages[userMessages.length - 1];
+  const sourceMessages = userMessages.length > 1 && isLeadCreationPrompt(lastMessage?.content)
+    ? userMessages.slice(0, -1).slice(-2)
+    : userMessages.slice(-3);
   return cleanText(
-    messages
-      .filter((message) => message.role === "user")
-      .slice(-3)
+    sourceMessages
       .map((message) => message.content)
       .join("\n\n"),
     MAX_CONTEXT_LENGTH
@@ -114,9 +117,9 @@ function extractLabeledLeadDraft(value) {
     160
   );
   const message = cleanText(messageMatch[1], 2000);
-  const organizationFromMessage = message.match(/\b(?:i(?:'m| am)\s+with|from|at)\s+([A-Z][A-Za-z0-9&.'-]*(?:\s+[A-Z][A-Za-z0-9&.'-]*){0,5})/);
+  const organizationFromMessage = message.match(/\b(?:i(?:'m| am)\s+with|from|at)\s+([^.!?,;\n]+?)(?=\s*(?:[.!?,;:]|$))/i);
   const organizationName = cleanText(
-    organizationMatch?.[1] || organizationFromMessage?.[1]?.replace(/\s+(?:an?|the)\s*$/i, "") || "",
+    organizationMatch?.[1] || organizationFromMessage?.[1]?.trim() || "",
     240
   );
   const serviceMatch = message.match(/\b(WCAG\s+[\d.]+\s+[A-Z]{2,3}[^.\n]*?(?:audit|assessment)[^.\n]*)/i);
@@ -124,11 +127,13 @@ function extractLabeledLeadDraft(value) {
     serviceMatch?.[1] || (/(?:accessibility|a11y)\s+audit/i.test(message) ? "Accessibility audit" : ""),
     240
   );
-  const titleMatch = message.match(/\b(?:looking\s+for|request(?:ing)?|need(?:s)?|seeking|would\s+like)\s+(?:an?|the)\s+([^.!?\n]{12,140})/i);
+  const titleMatch = message.match(/\b(?:looking\s+for|request(?:ing)?|need(?:s)?|seeking|would\s+like)\s+(?:an?|the)\s+(.{12,180}?)(?=\s+(?:and|but)\s+(?:(?:i|we)\b|would\b)|\.\s+[A-Z]|[!?]\s|$)/i);
   const title = cleanText(
     titleMatch?.[1] || serviceType || "New accessibility services request",
     240
-  ).replace(/\s+and\s+would\s+like\s+a\s+quote\s*$/i, "");
+  )
+    .replace(/\s+and\s+would\s+like\s+a\s+quote\s*$/i, "")
+    .replace(/[.,;:]+$/, "");
 
   return {
     organizationName,
