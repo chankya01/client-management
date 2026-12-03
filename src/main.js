@@ -105,6 +105,7 @@ const state = {
   selectedClientId: null,
   requestClientSelection: null,
   signatureClientSelection: null,
+  signatureDocumentKind: "proposal",
   selectedSignatureDocumentId: null,
   proposalViewer: null,
   aiAssistantOpen: false,
@@ -130,12 +131,12 @@ const state = {
   toast: ""
 };
 
-const adminPages = ["admin-dashboard", "admin-clients", "admin-client-detail", "admin-requests", "admin-request-detail", "admin-messages", "admin-documents", "admin-team", "admin-settings"];
+const adminPages = ["admin-dashboard", "admin-clients", "admin-client-detail", "admin-requests", "admin-request-detail", "admin-messages", "admin-documents", "admin-mnda", "admin-team", "admin-settings"];
 const clientPages = ["dashboard", "messages", "request", "account"];
 const managementRoles = ["owner", "project_manager"];
 const workRoles = ["developer", "reviewer", "assignee"];
 const internalRoles = [...managementRoles, ...workRoles];
-const workPortalPages = ["admin-dashboard", "admin-requests", "admin-request-detail", "admin-messages", "admin-documents", "admin-team", "admin-settings"];
+const workPortalPages = ["admin-dashboard", "admin-requests", "admin-request-detail", "admin-messages", "admin-documents", "admin-mnda", "admin-team", "admin-settings"];
 const LOAD_TIMEOUT_MS = 20000;
 // Realtime delivers new rows immediately. This interval is only a safety net
 // for reconnects or environments where Supabase Realtime is unavailable.
@@ -928,6 +929,7 @@ function hasSignatureDraft() {
 function clearSignatureDraft() {
   state.signatureDraft = {};
   state.signatureClientSelection = null;
+  state.signatureDocumentKind = "proposal";
 }
 
 function teamDraftValue(field, fallback = "") {
@@ -1711,6 +1713,7 @@ function adminNavHtml() {
           ${canManage ? navButton("admin-clients", "Clients") : ""}
           ${navButton("admin-messages", `Messages ${totalUnreadCount() ? `<span class="count">${totalUnreadCount()}</span>` : ""}`)}
           ${navButton("admin-documents", "Proposals")}
+          ${navButton("admin-mnda", "MNDA")}
           ${navButton("admin-team", "Team")}
           ${navButton("admin-settings", "Settings")}
           <button class="nav-logout" data-action="logout">Logout</button>
@@ -2773,8 +2776,9 @@ function proposalViewerModal() {
   const details = isDraft
     ? state.signatureDraft || {}
     : parseAgreementDetailsFromSnapshot(proposalDocument.agreement || {}, { document: proposalDocument });
+  const standaloneMnda = signatureDocumentKind(details) === "mnda";
   const title = isDraft
-    ? "Proposal preview"
+    ? (standaloneMnda ? "MNDA preview" : "Proposal preview")
     : (proposalDocument.title || "Accessibility Services Proposal");
   const proposalUrl = proposalDocument
     ? (proposalDocument.recipients || []).find((recipient) => recipient.signing_url)?.signing_url || ""
@@ -2789,7 +2793,7 @@ function proposalViewerModal() {
       <section class="proposal-viewer-modal" role="dialog" aria-modal="true" aria-labelledby="proposal-viewer-title">
         <header class="proposal-viewer-header">
           <div>
-            <p class="section-label">${isDraft ? "Generated proposal" : proposalDocument?.proposal_approved ? "Agreement" : "Sent proposal"}</p>
+            <p class="section-label">${isDraft ? signatureDocumentKindLabel(details) : proposalDocument?.proposal_approved ? "Agreement" : signatureDocumentKindLabel(details)}</p>
             <h2 id="proposal-viewer-title">${escapeHtml(title)}</h2>
             ${proposalDocument ? `<p class="helper">${escapeHtml(proposalApprovalLabel(proposalDocument))}</p>` : ""}
           </div>
@@ -2800,8 +2804,9 @@ function proposalViewerModal() {
           </div>
         </header>
         <div class="proposal-viewer-document" data-proposal-viewer-document>
-          ${details.includeMnda ? `<section class="proposal-preview-mnda"><h2>Mutual Confidentiality and Non-Disclosure Agreement</h2>${renderMndaTerms(details)}</section>` : ""}
-          ${renderAgreementTerms(details)}
+          ${standaloneMnda
+            ? `<section class="proposal-preview-mnda"><h2>Mutual Confidentiality and Non-Disclosure Agreement</h2>${renderMndaTerms(details)}</section>`
+            : `${details.includeMnda ? `<section class="proposal-preview-mnda"><h2>Mutual Confidentiality and Non-Disclosure Agreement</h2>${renderMndaTerms(details)}</section>` : ""}${renderAgreementTerms(details)}`}
         </div>
       </section>
     </div>
@@ -2810,6 +2815,8 @@ function proposalViewerModal() {
 
 function signatureDocumentCard(document) {
   const request = state.requests.find((item) => item.id === document.request_id);
+  const details = parseAgreementDetailsFromSnapshot(document.agreement || {}, { document });
+  const documentLabel = signatureDocumentKindLabel(details);
   const proposalUrl = (document.recipients || []).find((recipient) => recipient.signing_url)?.signing_url || "";
   const proposalIsSigned = document.status === "completed"
     || (document.events || []).some((event) => event.event_type === "signed" || event.event_type === "completed");
@@ -2819,7 +2826,7 @@ function signatureDocumentCard(document) {
         <span>
           <strong>${escapeHtml(document.title || "Agreement")}</strong>
           <small>${escapeHtml(request ? `${request.title} · ${lifecycleStageLabel(request)}` : "Request agreement")}</small>
-          <small>Proposal</small>
+          <small>${documentLabel}</small>
         </span>
         <span class="signature-document-actions">
             <span class="status-pill proposal-status-text">${escapeHtml(proposalApprovalLabel(document))}</span>
@@ -2872,11 +2879,11 @@ function sentProposalsCard(documents) {
   return `
     <section class="card sent-proposals-card">
       <div class="section-heading-row">
-        <p class="section-label sent-proposals-title">Proposal List</p>
+        <p class="section-label sent-proposals-title">Proposal and MNDA List</p>
       </div>
-      <p class="helper">Select a proposal file name to open the full proposal screen.</p>
+      <p class="helper">Select a proposal or MNDA file name to open the full document.</p>
       <div class="sent-proposals-dropdown" role="list">
-        ${sortedDocuments.map((document) => sentProposalFileRow(document)).join("") || `<p class="helper">No proposals have been sent yet.</p>`}
+        ${sortedDocuments.map((document) => sentProposalFileRow(document)).join("") || `<p class="helper">No proposals or MNDAs have been sent yet.</p>`}
       </div>
     </section>
   `;
@@ -2887,21 +2894,21 @@ function requestSignatureDocumentsCard(request) {
   return `
     <section class="card request-documents-card">
       <div class="section-heading-row">
-        <p class="section-label">Proposals</p>
+        <p class="section-label">Proposal and MNDA Documents</p>
       </div>
       <div class="request-documents-scroll">
         ${documents.map((document) => `
           <button class="signature-document-row" type="button" data-open-proposal-view="${document.id}">
             <span>
               <strong>${escapeHtml(document.title || "Agreement")}</strong>
-              <small>Proposal</small>
+              <small>${signatureDocumentKindLabel(parseAgreementDetailsFromSnapshot(document.agreement || {}, { document }))}</small>
             </span>
             <span class="signature-document-row-actions">
               <span class="status-pill proposal-status-text">${escapeHtml(proposalApprovalLabel(document))}</span>
               <span class="signature-document-row-view proposal-status-text">Open</span>
             </span>
           </button>
-        `).join("") || `<p class="helper">No proposals have been sent for this request yet.</p>`}
+        `).join("") || `<p class="helper">No proposals or MNDAs have been sent for this request yet.</p>`}
       </div>
     </section>
   `;
@@ -2950,16 +2957,31 @@ Price: $350`;
 function defaultAgreementScopeText(projectName = "the selected digital asset", wcagStandard = "WCAG 2.2 AA") {
   return `Digital asset / project: ${projectName}
 Accessibility standard: ${wcagStandard}
-Desktop audit environment: NVDA screen reader, Google Chrome, PC desktop, Windows 11
-Mobile audit environment: VoiceOver screen reader, Safari, iPhone, iOS
-Evaluation methods include screen reader testing, keyboard-only interaction, code inspection, visual inspection, browser zoom review, color contrast analysis, and AXE automated scan as a secondary review.
+Desktop Environments
+Assistive Technology: NVDA screen reader
+Browser: Google Chrome
+Device: PC Desktop
+Operating System: Windows 11
++Mobile Environments
+Assistive Technology: VoiceOver screen reader
+Browser: Safari
+Device: iPhone
+Operating System: iOS
+Evaluation Methodologies
+Screen reader testing
+Keyboard-only interaction
+Code inspection
+Visual inspection
+Browser zoom 200% and 400%
+Color contrast analyzer tool
+Automated accessibility scan (AXE)
 Scope excludes documents, third-party portals, subdomains, websites, pages, screens, properties, platforms, or assets not named in this Agreement.`;
 }
 
 function defaultAgreementDeliverablesText() {
-  return `Excel audit report with issue descriptions, URL locations, element locations, testing environment, WCAG success criteria, related code, visual documentation, remediation recommendations, and notes.
-Administrative audit support so Client can understand and use the audit report.
-Technical support for audit questions, remediation questions, issue validation, and related digital accessibility questions.
+  return `Audit Report
+Administrative Support
+Technical Support
 Accessibility Conformance Report (VPAT / ACR) when the VPAT service is included.`;
 }
 
@@ -2967,6 +2989,30 @@ function defaultAgreementCostBreakdownText() {
   return `Desktop + Mobile Audit: $1,450
 Technical Support: $750
 VPAT Service: $350`;
+}
+
+function signatureDocumentKind(details = {}) {
+  return details.documentKind === "mnda" || details.kind === "accessible_mnda_v1"
+    ? "mnda"
+    : "proposal";
+}
+
+function signatureDocumentKindLabel(details = {}) {
+  return signatureDocumentKind(details) === "mnda"
+    ? "MNDA"
+    : "Proposal";
+}
+
+function mndaDefaultsForRequest(request) {
+  const defaults = agreementDefaultsForRequest(request);
+  return {
+    kind: "accessible_mnda_v1",
+    documentKind: "mnda",
+    agreementDate: defaults.agreementDate,
+    clientLegalName: defaults.clientLegalName,
+    projectName: defaults.projectName,
+    includeMnda: false
+  };
 }
 
 function formatAgreementCurrency(value) {
@@ -3183,8 +3229,12 @@ function agreementDraftValue(name, request) {
 function agreementDetailsFromFormData(formData, request) {
   const defaults = agreementDefaultsForRequest(request);
   const textValue = (name) => String(formData.get(name) || defaults[name] || "").trim();
+  const documentKind = String(formData.get("documentKind") || state.signatureDocumentKind || "proposal").trim() === "mnda"
+    ? "mnda"
+    : "proposal";
   return {
-    kind: "accessible_terms_v1",
+    kind: documentKind === "mnda" ? "accessible_mnda_v1" : "accessible_terms_v1",
+    documentKind,
     agreementDate: textValue("agreementDate"),
     clientLegalName: textValue("clientLegalName"),
     projectName: textValue("projectName"),
@@ -3201,9 +3251,7 @@ function agreementDetailsFromFormData(formData, request) {
     validationIncluded: textValue("validationIncluded"),
     technicalSupportIncluded: textValue("technicalSupportIncluded"),
     vpatIncluded: textValue("vpatIncluded"),
-    includeMnda: formData.has("includeMnda")
-      ? formData.get("includeMnda") === "on"
-      : state.signatureDraft?.includeMnda === true
+    includeMnda: documentKind === "proposal" && state.signatureDraft?.includeMnda === true
   };
 }
 
@@ -3213,6 +3261,10 @@ function signatureDraftFromForm(form) {
   const emails = formData.getAll("recipientEmail").map(String);
   const requestId = String(formData.get("requestId") || "");
   const request = state.requests.find((item) => item.id === requestId);
+  const documentKind = String(formData.get("documentKind") || state.signatureDocumentKind || "proposal") === "mnda"
+    ? "mnda"
+    : "proposal";
+  state.signatureDocumentKind = documentKind;
   const agreementDetails = agreementDetailsFromFormData(formData, request);
   const hasComposer = formData.has("proposalPrompt");
   const composerValue = hasComposer ? String(formData.get("proposalPrompt") || "") : "";
@@ -3221,7 +3273,7 @@ function signatureDraftFromForm(form) {
   state.signatureDraft = {
     clientId: String(formData.get("clientId") || ""),
     requestId,
-    title: String(formData.get("title") || ""),
+    title: String(formData.get("title") || (documentKind === "mnda" ? "Mutual Confidentiality and Non-Disclosure Agreement" : "Accessibility Services Proposal")),
     documentPurpose: String(formData.get("documentPurpose") || "signature"),
     agreementPrompt: promptValue || state.signatureDraft?.agreementPrompt || "",
     proposalComposerDraft: hasComposer ? composerValue : (state.signatureDraft?.proposalComposerDraft || ""),
@@ -3365,6 +3417,28 @@ function proposalBuilderPreview(request) {
     `;
   }
 
+  if (signatureDocumentKind(draft) === "mnda") {
+    return `
+      <section class="proposal-builder-preview">
+        <div class="proposal-builder-preview-header">
+          <div>
+            <p class="section-label">Generated MNDA</p>
+            <h2>Mutual Confidentiality and Non-Disclosure Agreement</h2>
+          </div>
+          <div class="proposal-builder-preview-actions">
+            <span class="status-pill success">Ready to send</span>
+            <button class="secondary" type="button" data-open-proposal-view="draft">View MNDA</button>
+          </div>
+        </div>
+        <div class="proposal-builder-preview-document" data-proposal-preview-document>
+          <div data-proposal-preview-output>
+            ${renderMndaTerms(draft)}
+          </div>
+        </div>
+      </section>
+    `;
+  }
+
   return `
     <section class="proposal-builder-preview">
       <div class="proposal-builder-preview-header">
@@ -3389,6 +3463,20 @@ function proposalBuilderPreview(request) {
 
 function proposalBuilderChat(request) {
   const draft = state.signatureDraft || {};
+  if (signatureDocumentKind(draft) === "mnda") {
+    return `
+      <section class="proposal-builder-chat proposal-mnda-builder-info">
+        <div class="proposal-chat-header">
+          <div class="proposal-chat-avatar" aria-hidden="true">✦</div>
+          <div>
+            <strong>MNDA</strong>
+            <p>Review the standard mutual confidentiality and non-disclosure agreement before sending it for signature.</p>
+          </div>
+        </div>
+        <p class="helper">The MNDA is a separate document and signature request. It does not need to be included with a proposal.</p>
+      </section>
+    `;
+  }
   const messages = Array.isArray(draft.proposalMessages) ? draft.proposalMessages : [];
   const composerDraft = draft.proposalComposerDraft || "";
   return `
@@ -3426,7 +3514,7 @@ function requestsForClient(clientId) {
   return state.requests.filter((request) => request.client_id === clientId);
 }
 
-function signatureDocumentsPage() {
+function signatureDocumentsPage({ forcedKind = "" } = {}) {
   if (!isInternal()) {
     return `
       <section class="page">
@@ -3443,19 +3531,28 @@ function signatureDocumentsPage() {
   const initialClientId = draft.clientId || state.signatureClientSelection || "";
   const clientRequests = requestsForClient(initialClientId);
   const selectedRequest = clientRequests.find((request) => request.id === draft.requestId) || null;
+  const documentKind = forcedKind === "mnda" ? "mnda" : signatureDocumentKind(draft);
+  const pageTitle = documentKind === "mnda" ? "MNDA" : "Proposals";
+  const documentTitle = documentKind === "mnda"
+    ? "Mutual Confidentiality and Non-Disclosure Agreement"
+    : "Accessibility Services Proposal";
 
   return `
     <section class="${isInternal() ? "admin-page" : "page"}">
       <div class="admin-heading">
         <div>
-          <h1>Proposals</h1>
-          <p class="subtitle">Build a client-facing proposal from a short conversation, review it, and send it for signature.</p>
+          <h1>${pageTitle}</h1>
+          <p class="subtitle">${documentKind === "mnda" ? "Create a standalone mutual confidentiality and non-disclosure agreement, review it, and send it for signature." : "Build a client-facing proposal from a short conversation, review it, and send it for signature."}</p>
         </div>
-        ${isInternal() ? `<button class="primary" type="button" data-show-proposal-form>Add Proposal</button>` : ""}
+        ${isInternal() ? `<button class="primary" type="button" data-show-proposal-form="${documentKind}">Add ${documentKind === "mnda" ? "MNDA" : "Proposal"}</button>` : ""}
       </div>
       ${isInternal() && showProposalForm ? `
         <form class="proposal-builder" id="signatureDocumentForm">
           <div class="proposal-builder-selection">
+          <div class="signature-document-tabs" role="tablist" aria-label="Document type">
+            <button class="${documentKind === "proposal" ? "active" : ""}" type="button" role="tab" aria-selected="${documentKind === "proposal"}" data-signature-document-kind="proposal">Proposal</button>
+            <button class="${documentKind === "mnda" ? "active" : ""}" type="button" role="tab" aria-selected="${documentKind === "mnda"}" data-signature-document-kind="mnda">MNDA</button>
+          </div>
           <div class="form-grid">
             <label class="field"><span>Client</span>
               <select name="clientId" data-signature-client-select required>
@@ -3470,13 +3567,10 @@ function signatureDocumentsPage() {
               </select>
             </label>
           </div>
-          <input type="hidden" name="title" value="${escapeHtml(draft.title || "Accessibility Services Proposal")}" />
+          <input type="hidden" name="title" value="${escapeHtml(draft.title || documentTitle)}" />
           <input type="hidden" name="documentPurpose" value="signature" />
+          <input type="hidden" name="documentKind" value="${escapeHtml(documentKind)}" />
           ${proposalHiddenFields(selectedRequest)}
-          <label class="checkbox-field proposal-mnda-toggle">
-            <input type="checkbox" name="includeMnda" ${draft.includeMnda !== false ? "checked" : ""} />
-            <span><strong>Include Mutual Confidentiality and Non-Disclosure Agreement (MNDA)</strong><small>The MNDA will appear immediately before the Agreement tab and will be covered by the same signature.</small></span>
-          </label>
           </div>
           ${proposalBuilderChat(selectedRequest)}
           ${proposalBuilderPreview(selectedRequest)}
@@ -3487,7 +3581,7 @@ function signatureDocumentsPage() {
             <button class="secondary add-recipient-button" type="button" data-add-signature-recipient>Add Recipient</button>
           </section>
           <div class="signature-form-actions">
-            <button class="primary" type="submit" ${draft.proposalGenerated ? "" : "disabled"}>Send proposal</button>
+            <button class="primary" type="submit" ${draft.proposalGenerated ? "" : "disabled"}>Send ${documentKind === "mnda" ? "MNDA" : "proposal"}</button>
             <button class="secondary" type="button" data-cancel-proposal-form>Close</button>
           </div>
         </form>
@@ -3495,6 +3589,13 @@ function signatureDocumentsPage() {
       ${sentProposalsCard(state.signatureDocuments)}
     </section>
   `;
+}
+
+function mndaDocumentsPage() {
+  const forcedKind = state.proposalFormOpen
+    ? signatureDocumentKind(state.signatureDraft)
+    : "mnda";
+  return signatureDocumentsPage({ forcedKind });
 }
 
 function historyPage() {
@@ -3838,6 +3939,10 @@ function renderAgreementTerms(details, { editable = false } = {}) {
   const project = details.projectName || "the selected digital asset";
   const wcagStandard = cleanAgreementText(details.wcagStandard) || "WCAG 2.2 AA";
   const timeline = cleanAgreementText(details.timeline) || "2-week timeline";
+  const deliveryTimeline = timeline
+    .replace(/\s+timeline\s*$/i, "")
+    .replace(/^(\d+)\s*[- ]?week$/i, "$1 weeks")
+    .replace(/^(\d+)\s*[- ]?day$/i, "$1 days");
   const totalCost = cleanAgreementText(details.totalCost) || DEFAULT_AGREEMENT_TOTAL_COST;
   const servicesText = hasOnlyOldPlaceholderText(details.servicesText, project)
     ? defaultAgreementServicesText(wcagStandard, timeline)
@@ -3853,11 +3958,11 @@ function renderAgreementTerms(details, { editable = false } = {}) {
     : defaultAgreementCostBreakdownText();
   const trackerText = details.trackerRequirement === "not-required"
     ? "Accessibility Tracker is not required for this agreement unless the parties later agree otherwise in writing."
-    : "Accessibility Tracker is required only if Client would like Service Provider to validate fixes. Tracker is not required for the audit or other services. If validation is needed, Client may sign up month-to-month or purchase a plan upfront through this Agreement.";
+    : "The Accessibility Tracker platform is required only if Client would like Service Provider to validate fixes. Tracker is not required for the audit or other services. If validation is needed, Client may sign up month-to-month (plans start at $19/month) or purchase a 1-year plan upfront through this Agreement.";
   const validationText = details.validationIncluded === "no"
     ? "Validation is not included unless later added by written Addendum."
-    : "Remediation must begin within 21 days of audit report delivery, no gap in project activity may exceed 14 days, and remediation and validation must be completed within 4 months of audit report delivery. Outside these windows, a new audit is required.";
-  const agreementIntroText = details.agreementIntro || `This Services Agreement is made on ${details.agreementDate || todayIsoDate()} between Accessible.org, LLC, a Texas company with its principal place of business at 770 Broadway Street Ste 104 #1126, San Antonio, Texas 78209 (“Service Provider”), and ${client} (“Client”).`;
+    : "Remediation must begin within 21 days of audit report delivery, no gap in project activity may exceed 14 days, and remediation and validation must be completed within 4 months of audit report delivery. Outside these windows, a new audit is required (see Validation).";
+  const agreementIntroText = details.agreementIntro || `This Services Agreement (the “Agreement”) is made on ${details.agreementDate || todayIsoDate()} between Accessible.org, LLC, a Texas company with its principal place of business at 770 Broadway Street Ste 104 #1126, San Antonio, Texas 78209 (“Service Provider”), and ${client} (“Client”).`;
   const projectOverviewText = details.projectOverview || `Accessible.org will provide the following accessibility services for ${client} for ${project}. Project completion is governed by the Project Completion section below.`;
 
   return `
@@ -3873,19 +3978,19 @@ function renderAgreementTerms(details, { editable = false } = {}) {
       <h4>Total Cost</h4>
       <p>${proposalInlineText(totalCost, "totalCost", editable)}. Payment terms are set forth in the Payment Terms section.</p>
       <h4>Electronic Payment Only</h4>
-      <p>All payments must be made electronically. Physical checks and third-party payment platforms are not accepted. Wire transfer or ACH is preferred for agreements with a Total Cost over $10,000.</p>
+      <p>All payments must be made electronically. Physical checks and third-party payment platforms (e.g., Bill.com, Rippling, etc.) are not accepted. Wire transfer or ACH is preferred for agreements with a Total Cost over $10,000.</p>
       <h4>Accessibility Tracker</h4>
       <p>${escapeHtml(trackerText)}</p>
       <h4>Scope</h4>
       <p>The scope named in this Agreement is final upon execution. Post-execution changes are addressed through Addendum and may involve additional fees.</p>
       <h4>Technical Support Hours</h4>
-      <p>Technical support hours are estimated, not fixed.</p>
+      <p>Technical support hours are available for up to 5 hours and are available until the project is complete. If more than 30 minutes of technical support remains, that time will be available as a credit for up to 10 months from the date of payment. Additional technical support hours are available at $140 an hour.</p>
       <h4>Validation Windows</h4>
       <p>${escapeHtml(validationText)}</p>
 
       <h3>Project Timeline</h3>
       <p>Project start date is one day after payment is received by Service Provider. If access to content within scope is required and has not been provided when payment is received, the project start date is one day after Service Provider receives working access.</p>
-      <p>Service Provider will deliver applicable deliverables according to the following timeline: ${proposalInlineText(timeline, "timeline", editable)}.</p>
+      <p>Service Provider will deliver audit report via email within ${proposalInlineText(deliveryTimeline, "timeline", editable)} after the project start date.</p>
 
       <h3>Communication and Project Management</h3>
       <h4>Platforms and Tools</h4>
@@ -3897,15 +4002,19 @@ function renderAgreementTerms(details, { editable = false } = {}) {
       ])}
       <h4>Accessibility Tracker</h4>
       <p>Accessibility Tracker is our accessibility project platform that enables clients to easily track and manage their project. Tracker saves time and lowers project cost by making remediation more efficient and reducing technical support hours needed for questions and validation.</p>
-      <p>Tracker is required only for clients who would like Service Provider to validate fixes. Clients who do not need validation do not need Tracker. Most single digital asset projects can be completed using a Small Business Plan ($19/month, cancel anytime).</p>
-      <p>Client may purchase a 1-year Accessibility Tracker plan upfront through this Agreement: $250 for 1 project, $500 for 4 projects, or $1,100 for 10 projects. If selected, the plan amount is added to the Total Cost under Project Cost.</p>
+      <p>Tracker is required only for clients who would like us to validate fixes. Clients who do not need validation do not need Tracker. Most single digital asset projects (e.g., a single website accessibility audit) can be completed using a Small Business Plan ($19/month, cancel anytime).</p>
+      <p>1-Year Plan Option: Rather than signing up month-to-month, Client may purchase a 1-year Accessibility Tracker plan upfront through this Agreement:</p>
+      ${agreementBulletList(["$250 for 1 project", "$500 for 4 projects", "$1,100 for 10 projects"])}
+      <p>Service Provider will set up Client’s account and configure projects. The plan term is 12 months from account activation, ends automatically, and does not auto-renew unless Client requests renewal. If selected, the plan amount is added to the Total Cost under Project Cost.</p>
+      <p>Learn more about pricing and plan options at AccessibilityTracker.com/pricing.</p>
       <h4>Communication Guidelines</h4>
       <p>To ensure efficient project management across multiple clients, routine status questions and check-ins prior to established deadlines are not included in the scope of services.</p>
       <h4>Alternative Platforms</h4>
       <p>The use of additional project management or communication platforms such as Basecamp, Slack, or custom project email addresses is not included in the standard service agreement. Implementation of custom communication and platforms requires prior negotiation and may incur additional fees.</p>
 
       <h3>Audit Process</h3>
-      <p>Service Provider conducts thorough, formal accessibility evaluations using a robust combination of environments and methodologies. Choosing the desktop + mobile option means the audit includes additional mobile environments. Additional environments can be added for a fee upon request.</p>
+      <p>We conduct thorough, formal accessibility evaluations using a robust combination of environments and methodologies. Choosing the desktop + mobile option means your audit will include additional mobile environments as marked below.</p>
+      <p>Additional environments can be added for a fee upon request.</p>
       <p>Audit work is measured against ${escapeHtml(wcagStandard)} unless another standard is expressly stated in this Agreement.</p>
       <h4>Desktop Environments</h4>
       ${agreementBulletList(["Assistive Technology: NVDA screen reader", "Browser: Google Chrome", "Device: PC Desktop", "Operating System: Windows 11"])}
@@ -3914,12 +4023,12 @@ function renderAgreementTerms(details, { editable = false } = {}) {
       <h4>Evaluation Methodologies</h4>
       ${agreementBulletList(["Screen reader testing", "Keyboard-only interaction", "Code inspection", "Visual inspection", "Browser zoom 200% and 400%", "Color contrast analyzer tool", "Automated accessibility scan (AXE)"])}
       <h4>Audit Report</h4>
-      <p>Upon audit completion, Client will receive a detailed Excel spreadsheet report that includes the following information:</p>
+      <p>Upon audit completion, you will receive a detailed Excel spreadsheet report that includes the following information:</p>
       ${agreementBulletList(["Issue description", "URL location", "Specific element location", "Testing environment", "Applicable WCAG success criterion", "Related code", "Visual documentation (screenshots/clips)", "Remediation recommendations", "Additional notes"])}
       <h4>Audit Support</h4>
       <p>All audit packages include administrative support to ensure Client is able to understand and use the audit report.</p>
       <h4>Technical Support</h4>
-      <p>Technical support is provided by an accessibility expert who will answer questions related to the audit, remediation, and digital accessibility. Technical support hours are billed in 15-minute increments, are non-refundable, and expire when the validation windows close.</p>
+      <p>Technical support is provided by an accessibility expert who will answer questions related to the audit, remediation, and digital accessibility. Support includes:</p>
       ${agreementBulletList(["Email communication", "Video calls", "Direct access to accessibility experts"])}
 
       <h3>Validation</h3>
@@ -3933,7 +4042,7 @@ function renderAgreementTerms(details, { editable = false } = {}) {
       <h4>Validation Turnaround</h4>
       <p>Service Provider will complete the initial validation round within five (5) business days of Client’s submission for validation, and each subsequent validation round within three (3) business days of resubmission.</p>
       <h4>Validation Hours</h4>
-      <p>Validation activity draws against the technical support hours included in this Agreement. Service Provider will provide advance written notice before the included technical support hours are used up. Continued validation beyond the included hours requires the purchase of additional technical support hours at the rate of $150/hour, payable in advance.</p>
+      <p>Validation activity draws against the technical support hours included in this Agreement. Service Provider will provide advance written notice before the included technical support hours are used up. Continued validation beyond the included hours requires the purchase of additional technical support hours, payable in advance.</p>
       <h4>Pre-Remediation Static State</h4>
       <p>From the project start date until remediation is initiated, no changes whatsoever may be made to the digital asset. This includes content updates, code changes, design adjustments, third-party integration changes, and platform or framework modifications. Any change during this period invalidates the audit and triggers the Re-Audit Requirements below.</p>
       <p>If a change is unavoidable, Client must notify Service Provider in writing at least 5 days in advance. Service Provider will determine in its sole judgment whether the audit can proceed as planned, must be re-scoped, or must be re-audited at Client’s cost.</p>
@@ -3944,18 +4053,18 @@ function renderAgreementTerms(details, { editable = false } = {}) {
       ${agreementBulletList([
         "Within four (4) months of original audit report delivery, and provided no significant changes have been made to the audited asset, a re-audit covering the same scope may be conducted at seventy percent (70%) of the original agreement total.",
         "After four (4) months from original audit report delivery, or where Service Provider determines in its reasonable judgment that significant changes have been made to the audited asset, a re-audit will be priced as a new engagement at then-current rates.",
-        "“Significant changes” includes modifications to navigation structure, page templates, design systems, frameworks, platforms, or any changes substantially altering the layout, functionality, or content of the audited asset."
+        "“Significant changes” includes, but is not limited to, modifications to navigation structure, page templates, design systems, frameworks, platforms, or any changes substantially altering the layout, functionality, or content of the audited asset. Minor content updates and remediation directly responsive to the original audit findings do not constitute significant changes."
       ])}
       <h4>Completion Window Extension</h4>
       <p>Client may purchase up to two extension months: $100 per month if purchased at signing, or $250 per month if purchased after the project is underway. Extension months extend only the four-month completion window; the 21-day initiation window and the 14-day activity requirement are unaffected.</p>
       <h4>Audit Details</h4>
       ${agreementBulletList([
-        "Audit services and prices named herein are for named scope. Any pages, domains, subdomains, portals, documents, and other screens or content not specifically named are excluded from scope.",
-        "Client can increase or decrease the number of pages in scope before this Agreement is executed. Changes after execution are addressed through Addendum.",
+        "Audit services and prices named herein are for named scope. Any pages, domains, subdomains, portals, documents, and/or any other screens or content not specifically named are excluded from scope.",
+        "Client can increase or decrease the number of pages in scope before this Agreement is executed. Changes after execution are addressed through Addendum (see Scope Acceptance).",
         "Client can add additional pages/screens to audit scope at a cost of $25 to $100 per light page/screen or $100 to $250 per primary page/screen.",
-        "Client’s digital assets must remain static while the audit is being conducted. If edits are necessary, Client must let Service Provider know so the evaluation can be timed appropriately.",
+        "Client’s digital assets must remain static (no code changes, content uploads, etc.) while the audit is being conducted. If edits are necessary, Client must let Service Provider know so the evaluation can be timed appropriately.",
         "If any login is required to access content within scope, Client must provide a test account and login details.",
-        "The formal evaluation may require submitting forms, creating records, and interacting with features as an end user would. Client is responsible for providing an environment and accounts suitable for this activity."
+        "The formal evaluation may require submitting forms, creating records, and interacting with features as an end user would. Client is responsible for providing an environment and accounts suitable for this activity. Service Provider is not responsible for records or data created during the audit."
       ])}
 
       <h3>VPAT Service</h3>
@@ -3977,23 +4086,24 @@ function renderAgreementTerms(details, { editable = false } = {}) {
       <p>Service Provider will email all document deliverables including reports and documentation.</p>
       ${proposalInlineBlock(multilineList(deliverablesText), "deliverablesText", editable)}
       <h4>Deliverables License</h4>
-      <p>Service Provider retains ownership of its methodologies, templates, evaluation processes, and pre-existing materials used to produce the deliverables. Upon receipt of full payment, Service Provider grants Client a perpetual, non-exclusive, royalty-free, worldwide license to use, reproduce, distribute, and publish the deliverables identified in this Agreement for Client’s business purposes, including in RFP responses and procurement processes. Deliverables must be presented without alteration and together with the scope, standard, environment, and date of issuance stated within them.</p>
+      <p>Service Provider retains ownership of its methodologies, templates, evaluation processes, and pre-existing materials used to produce the deliverables. Upon receipt of full payment, Service Provider grants Client a perpetual, non-exclusive, royalty-free, worldwide license to use, reproduce, distribute, and publish the deliverables identified in this Agreement, including the Accessibility Conformance Reports, for Client’s business purposes, including in RFP responses and procurement processes. Deliverables must be presented without alteration and together with the scope, standard, environment, and date of issuance stated within them. This license survives termination or expiration of this Agreement.</p>
 
       <h3>Project Scope</h3>
-      <p>Audit scope includes all content and non-document media on the URLs and screens named below. Scope does not include any documents, third-party portals, subdomains, websites, pages, screens, properties, or platforms not named below.</p>
+      <p>Audit scope includes all content, non-document media (e.g., videos, images) on the URLs and screens named below.</p>
+      <p>Scope does not include any documents (PDFs, Word documents, etc.), third-party portals, subdomains, websites, pages, screens, properties, etc. not named below.</p>
       ${proposalInlineBlock(multilineList(scopeText), "scopeText", editable)}
       <h4>Scope Acceptance</h4>
       <p>Client has reviewed and agrees to the scope of services described in this Agreement, including all deliverables and pricing. The scope is final upon execution. Any changes Client wishes to make to the scope must be requested and incorporated into this Agreement before it is executed by both parties.</p>
       <p>Changes requested after execution may be addressed through a separate addendum at Service Provider’s discretion and may involve additional fees.</p>
       <h4>Defined Scope</h4>
-      <p>The scope of services is limited to the specific pages, screens, documents, and components expressly identified in this Agreement as of the Effective Date (“Defined Scope”). The Defined Scope is fixed and does not extend to Client’s entire website, application, or other digital assets.</p>
+      <p>The scope of services is limited to the specific pages, screens, documents, and components expressly identified in this Agreement as of the Effective Date (“Defined Scope”). The Defined Scope is fixed and does not extend to Client’s entire website, application, or other digital assets. Any additions, redesigns, replatforms, or material modifications to pages or components within the Defined Scope, or requests to evaluate items outside the Defined Scope, require a separate written agreement or amendment.</p>
       <h4>Ordinary Content Additions</h4>
-      <p>Client’s addition of new content that does not alter the Defined Scope does not constitute a scope change and does not obligate Service Provider to evaluate such content, nor does it void or modify the services provided under this Agreement.</p>
+      <p>Client’s addition of new content that does not alter the Defined Scope (for example, publishing a new blog post or adding a new product page using existing templates and components) does not constitute a scope change and does not obligate Accessible.org to evaluate such content, nor does it void or modify the services provided under this Agreement.</p>
       <h4>Representative Sampling Methodology</h4>
-      <p>The Defined Scope is assembled to be representative of Client’s digital asset, selecting pages, screens, and views that reflect the layouts, templates, and components in use across the asset. Because most accessibility issues originate at the template or component level, remediating the issues identified in the audit will, in most cases, resolve the same issues wherever those templates and components appear.</p>
-      <p>Where issues arise from unique content rather than templates, the findings serve as a guide for Client to review similar content types on pages outside the Defined Scope for the same issue patterns.</p>
+      <p>The Defined Scope is assembled to be representative of Client’s digital asset, selecting pages, screens, and views that reflect the layouts, templates, and components in use across the asset. Because most accessibility issues originate at the template or component level, remediating the issues identified in the audit will, in most cases, resolve the same issues wherever those templates and components appear. For example, issues identified on an audited product page will, once fixed, typically be resolved across all product pages built on the same template.</p>
+      <p>Where issues arise from unique content rather than templates (for example, an individual image or video), the findings serve as a guide: Client will know to review similar content types on pages outside the Defined Scope for the same issue patterns.</p>
       <h4>Documentation Scope</h4>
-      <p>Any documentation issued by Service Provider in connection with this Agreement, including Accessibility Conformance Reports, certification, conformance statements, audit reports, and validation reports, will reflect the exact scope, environment, standard, and version stated in this Agreement.</p>
+      <p>Any documentation issued by Service Provider in connection with this Agreement, including but not limited to Accessibility Conformance Reports (ACRs), certification, conformance statements, audit reports, and validation reports, will reflect the exact scope, environment, standard, and version stated in this Agreement.</p>
       <p>If the scope includes a staging environment, all documentation will reference the staging environment and will not represent any other environment, including production. Documentation reflecting a different environment, scope, standard, or version requires a separate audit and engagement.</p>
 
       <h3>Project Cost</h3>
@@ -4004,58 +4114,64 @@ function renderAgreementTerms(details, { editable = false } = {}) {
       <p>Cost does not include any services not named under cost breakdown.</p>
 
       <h3>Project Completion</h3>
-      <p>The project is complete when all deliverables identified in this Agreement, and any deliverables added through Addendum, have been delivered to Client. Validation activity and technical support are governed separately by their respective sections of this Agreement and do not affect the determination of project completion unless expressly stated.</p>
+      <p>The project is complete when all deliverables identified in this Agreement, and any deliverables added through Addendum, have been delivered to Client. Validation activity and technical support are governed separately by their respective sections of this Agreement and do not affect the determination of project completion.</p>
 
       <h3>Termination</h3>
       <p>This Agreement may be terminated only by Service Provider, upon written notice to Client. If Service Provider terminates this Agreement, Service Provider will refund all fees paid, less fees for services performed, deliverables delivered, and technical support hours used as of the termination date. Except as provided under Force Majeure, Client may not terminate this Agreement. Except as provided in this section, fees paid are non-refundable.</p>
 
       <h3>No Vendor Onboarding</h3>
-      <p>Service Provider does not participate in vendor onboarding, registration, approval, or qualification processes. Service Provider does not complete vendor portals, security questionnaires, supplier registration forms, background check workflows, insurance verification systems, or similar third-party platforms.</p>
+      <p>Service Provider does not participate in vendor onboarding, registration, approval, or qualification processes. Service Provider does not complete vendor portals, security questionnaires, supplier registration forms, background check workflows, insurance verification systems, or similar third-party platforms. Engagements are conducted through the terms of this Agreement only.</p>
 
       <h3>Payment Terms</h3>
-      <p>Payment is due prior to project start. Payment options include wire transfer, crypto, and all payment methods available through Stripe, including credit card, Amazon Pay, and ACH Direct Debit. Payment is processed securely through Stripe. Service Provider does not accept checks or alternative payment methods unless specifically agreed upon in advance.</p>
-      <p>For agreements with a Total Cost over $10,000, wire transfer or ACH is the preferred payment method. Service Provider does not accept payment through third-party accounts payable or payment platforms. Any purchase order issued by Client is for Client’s internal administrative purposes only, and its terms do not apply to this Agreement.</p>
+      <p>Payment is due prior to project start. Payment options include wire transfer, crypto, and all payment methods available through Stripe including:</p>
+      ${agreementBulletList(["Credit card", "Amazon Pay", "ACH Direct Debit"])}
+      <p>Payment is processed securely through Stripe. We do not accept checks or alternative payment methods unless specifically agreed upon in advance.</p>
+      <p>For agreements with a Total Cost over $10,000, wire transfer or ACH is the preferred payment method.</p>
+      <p>Service Provider does not accept payment through third-party accounts payable or payment platforms (e.g., Bill.com, Rippling, etc.).</p>
+      <p>Any purchase order issued by Client is for Client’s internal administrative purposes only, and its terms do not apply to this Agreement.</p>
       <h4>Additional Services and Addendums</h4>
-      <p>Additional services pertinent to this project may be added without a new agreement through written Addendum signed by both parties. Each Addendum will identify the additional services and associated cost.</p>
+      <p>Additional services pertinent to this project may be added without a new agreement through written Addendum signed by both parties. Each Addendum will identify the additional services and associated cost. Service Provider will issue an invoice covering the added services. All terms of this Agreement remain in full force and apply to the added services.</p>
 
       <h3>Governing Law</h3>
       <p>This Agreement shall be governed by and construed in accordance with the laws of the State of Texas without giving effect to any choice or conflict of law provision or rule.</p>
 
       <h3>Dispute Resolution</h3>
-      <p>Any dispute arising out of or relating to this Agreement shall be resolved as follows: for claims of $20,000 or less, either party may elect to pursue the matter in small claims court or state court in Bexar County, Texas. For claims exceeding $20,000, the parties agree to first attempt resolution through non-binding mediation in San Antonio, Texas, with costs split equally. If mediation fails to resolve the dispute within 30 days, either party may pursue the matter in state or federal court located in Bexar County, Texas.</p>
-      <p>Client consents to the exclusive jurisdiction and venue of these courts and waives any objection based on forum non conveniens or any other basis. Client further waives any right to a jury trial in any proceeding arising out of or related to this Agreement.</p>
+      <p>Any dispute arising out of or relating to this Agreement shall be resolved as follows: For claims of $20,000 or less, either party may elect to pursue the matter in small claims court or state court in Bexar County, Texas. For claims exceeding $20,000, the parties agree to first attempt resolution through non-binding mediation in San Antonio, Texas, with costs split equally. If mediation fails to resolve the dispute within 30 days, either party may pursue the matter in state or federal court located in Bexar County, Texas. Client consents to the exclusive jurisdiction and venue of these courts and waives any objection based on forum non conveniens or any other basis. Client further waives any right to a jury trial in any proceeding arising out of or related to this Agreement.</p>
+      <p>In any action to enforce this Agreement, the prevailing party shall be entitled to recover its reasonable attorney fees and costs, including expert witness fees and costs of collection. Client agrees that any dispute must be brought in Client’s individual capacity and not as a plaintiff or class member in any purported class action or representative proceeding. If Client is located outside the United States, Client agrees that any dispute shall be resolved under Texas law without regard to conflict of law principles, and Client waives any right to assert foreign law or jurisdiction.</p>
 
       <h3>Confidentiality</h3>
-      <p>Each party agrees to hold in confidence all Confidential Information disclosed by the other party in connection with this Agreement. “Confidential Information” means any non-public information, technical data, or know-how disclosed by either party, whether orally or in writing, that is designated as confidential or reasonably should be understood to be confidential given the nature of the information.</p>
+      <p>Each party agrees to hold in confidence all Confidential Information disclosed by the other party in connection with this Agreement. "Confidential Information" means any non-public information, technical data, or know-how disclosed by either party, whether orally or in writing, that is designated as confidential or that reasonably should be understood to be confidential given the nature of the information.</p>
       <p>The receiving party shall not disclose Confidential Information to any third party without the disclosing party’s prior written consent, except to employees or contractors who need to know such information to perform obligations under this Agreement and who are bound by confidentiality obligations at least as protective as those herein.</p>
-      <p>These confidentiality obligations continue for two (2) years from the date of this Agreement. Confidential Information does not include information that becomes publicly available through no fault of the receiving party, was rightfully known prior to disclosure, is independently developed without use of Confidential Information, or is required to be disclosed by law.</p>
-      <p>If the parties have executed a mutual non-disclosure agreement, it remains in effect and governs Confidential Information together with this section. Service Provider does not publicly identify its clients. Client is free to share that it has worked with Service Provider.</p>
+      <p>These confidentiality obligations continue for two (2) years from the date of this Agreement, regardless of earlier completion or termination of the services, and terminate upon expiration of that two-year period. Upon written request, the receiving party will delete the disclosing party’s Confidential Information within a reasonable time; there is no obligation to return materials.</p>
+      <p>Confidential Information does not include information that: (a) becomes publicly available through no fault of the receiving party; (b) was rightfully known prior to disclosure; (c) is independently developed without use of Confidential Information; or (d) is required to be disclosed by law, provided the receiving party gives prompt written notice to the extent legally permitted. Digital assets and content that Client has made available to the public or to end users generally are not Confidential Information. Client’s use of deliverables is governed by the Deliverables License.</p>
+      <p>If the parties have executed a mutual non-disclosure agreement, it remains in effect and governs Confidential Information together with this section.</p>
+      <p>Service Provider does not publicly identify its clients. Client is free to share that it has worked with Service Provider. If Service Provider inadvertently discloses Client’s Confidential Information or identifies Client, Service Provider will notify Client by email.</p>
 
       <h3>No Third-Party Beneficiaries</h3>
-      <p>This Agreement is between Service Provider and Client only. No other person or entity, including end users, website visitors, or plaintiffs in accessibility lawsuits, has any rights under this Agreement or may make any claims against Service Provider based on the services provided. Client shall not represent to any third party that Service Provider’s audit creates any warranties or obligations to anyone other than Client.</p>
+      <p>This Agreement is between Service Provider and Client only. No other person or entity, including but not limited to end users, website visitors, or plaintiffs in accessibility lawsuits, has any rights under this Agreement or may make any claims against Service Provider based on the services provided. Client shall not represent to any third party that Service Provider’s audit creates any warranties or obligations to anyone other than Client.</p>
 
       <h3>Limitation of Liability</h3>
-      <p>Notwithstanding anything to the contrary contained in this Agreement, the aggregate liability of either party for any claim, loss, damage, or expense of any kind arising out of or related to this Agreement shall not exceed the total amount paid by Client to Service Provider under this Agreement. Under no circumstances shall either party be liable for any consequential, incidental, indirect, special, punitive, or exemplary damages arising from or related to this Agreement or the services provided.</p>
-      <p>Client acknowledges that Service Provider’s fees reflect this allocation of risk and that Service Provider would not enter into this Agreement without these limitations. The remedies stated in this Agreement are Client’s sole and exclusive remedies.</p>
+      <p>Notwithstanding anything to the contrary contained in this Agreement, the aggregate liability of either party for any claim, loss, damage, or expense of any kind arising out of or related to this Agreement shall not exceed the total amount paid by Client to Service Provider under this Agreement. Under no circumstances shall either party be liable for any consequential, incidental, indirect, special, punitive, or exemplary damages arising from or related to this Agreement or the services provided, including but not limited to damages from accessibility-related lawsuits, regulatory fines or penalties, lost profits, lost business opportunities, reputational harm, costs of remediation efforts, loss of use, loss of data, or business interruption, whether in an action in contract, tort, or otherwise, even if such party has been advised of the possibility of such damages.</p>
+      <p>This limitation applies regardless of whether such damages were foreseeable and whether any remedy fails of its essential purpose. Client acknowledges that Service Provider’s fees reflect this allocation of risk and that Service Provider would not enter into this Agreement without these limitations. Client waives any right to claim that Service Provider’s audit was deficient, incomplete, or incorrect as a defense in any accessibility-related legal action brought against Client by third parties. The remedies stated in this Agreement are Client’s sole and exclusive remedies, and Service Provider’s entire liability for any claim related to this Agreement shall be limited to the remedies expressly provided herein.</p>
 
       <h3>Assumption of Risk and No Warranty</h3>
       <p>Client acknowledges that accessibility compliance is subject to varying interpretations by courts, regulatory agencies, and other entities. Service Provider’s audit represents a technical evaluation based on the above named WCAG standard at a specific point in time and does not constitute a warranty or guarantee of legal compliance with the ADA, Section 508, any other digital accessibility laws or regulations, or protection from lawsuits.</p>
-      <p>Client assumes all risk associated with the implementation, non-implementation, or modification of Service Provider’s recommendations. Service Provider expressly disclaims all warranties, express or implied. Client acknowledges that Service Provider’s role is limited to technical evaluation and that WCAG conformance and legal compliance remains Client’s sole responsibility.</p>
+      <p>Client assumes all risk associated with the implementation, non-implementation, or modification of Service Provider’s recommendations. Service Provider expressly disclaims all warranties, express or implied, including but not limited to implied warranties of merchantability, fitness for a particular purpose, or compliance with any legal standards. Client acknowledges that an audit is an extensive and time-consuming process conducted by a technical accessibility expert and may not identify every accessibility issue. Service Provider shall not be liable for any issues arising from any code, integrations, content, and/or for changes made to the audited properties. Client agrees that Service Provider’s role is limited to technical evaluation and that WCAG conformance and legal compliance remains Client’s sole responsibility.</p>
 
       <h3>Indemnification</h3>
-      <p>Client agrees to indemnify, defend, and hold harmless Service Provider, its officers, employees, agents, and subcontractors from and against all claims, demands, losses, costs, damages, actions, suits, or proceedings brought by third parties arising out of or related to Client’s website, application, or digital properties, including accessibility-related lawsuits, regulatory actions, or user complaints.</p>
+      <p>Client agrees to indemnify, defend, and hold harmless Service Provider, its officers, employees, agents, and subcontractors from and against all claims, demands, losses, costs, damages, actions, suits, or proceedings brought by third parties arising out of or related to Client’s website, application, or digital properties, including but not limited to accessibility-related lawsuits, regulatory actions, or user complaints. This includes claims arising from Client’s implementation or non-implementation of Service Provider’s recommendations and any changes made to the audited properties after delivery of the audit report. This indemnification obligation survives termination of this Agreement and includes reasonable attorney fees and costs incurred by Service Provider in defending against such claims.</p>
 
       <h3>Force Majeure</h3>
-      <p>Neither party shall be liable for any failure or delay in performing its obligations under this Agreement to the extent such failure or delay results from circumstances beyond the reasonable control of the affected party, including acts of God, natural disasters, pandemics, government actions, war, terrorism, labor disputes, or internet or infrastructure failures. If a force majeure event continues for more than 60 days, either party may terminate this Agreement upon written notice.</p>
+      <p>Neither party shall be liable for any failure or delay in performing its obligations under this Agreement to the extent such failure or delay results from circumstances beyond the reasonable control of the affected party, including but not limited to acts of God, natural disasters, pandemics, government actions, war, terrorism, labor disputes, or internet or infrastructure failures. The affected party shall provide prompt written notice and use commercially reasonable efforts to resume performance. If a force majeure event continues for more than 60 days, either party may terminate this Agreement upon written notice.</p>
 
       <h3>Statute of Limitations</h3>
-      <p>Any claim or cause of action arising out of or related to this Agreement must be brought within one (1) year after the cause of action accrues, regardless of any longer statute of limitations period that might otherwise apply. A cause of action accrues when Service Provider delivers the audit report or when services are terminated, whichever occurs first.</p>
+      <p>Any claim or cause of action arising out of or related to this Agreement must be brought within one (1) year after the cause of action accrues, regardless of any longer statute of limitations period that might otherwise apply. Client waives any right to assert claims after this one-year period. A cause of action accrues when Service Provider delivers the audit report or when services are terminated, whichever occurs first. This one-year limitation period applies even if Client discovers or reasonably should have discovered the claim at a later date.</p>
 
       <h3>Survival of Terms</h3>
-      <p>The following provisions shall survive termination or expiration of this Agreement: Limitation of Liability, Assumption of Risk and No Warranty, Indemnification, Statute of Limitations, No Third-Party Beneficiaries, Governing Law, Confidentiality, Deliverables License, Dispute Resolution, and any payment obligations.</p>
+      <p>The following provisions shall survive termination or expiration of this Agreement: Limitation of Liability, Assumption of Risk and No Warranty, Indemnification, Statute of Limitations, No Third-Party Beneficiaries, Governing Law, Confidentiality (for the period stated in that section), Deliverables License, Dispute Resolution, and any payment obligations.</p>
 
       <h3>Modification and Waiver</h3>
-      <p>No modification of this Agreement shall be valid unless in writing and signed by both parties. No waiver of any provision of this Agreement shall be deemed or shall constitute a waiver of any other provision, nor shall any waiver constitute a continuing waiver.</p>
+      <p>No modification of this Agreement shall be valid unless in writing and signed by both parties. No waiver of any provision of this Agreement shall be deemed or shall constitute a waiver of any other provision, whether or not similar, nor shall any waiver constitute a continuing waiver. Service Provider’s failure to enforce any right or provision shall not be deemed a waiver of such right or provision.</p>
 
       <h3>Assignment</h3>
       <p>Neither party may assign this Agreement without the prior written consent of the other party; provided, however, that either party may assign this Agreement without such consent to an affiliate or to a successor in interest in connection with a merger, reorganization, or sale of all or substantially all of its assets.</p>
@@ -4064,7 +4180,7 @@ function renderAgreementTerms(details, { editable = false } = {}) {
       <p>All notices required under this Agreement must be sent by email to the addresses on file for each party. A notice is deemed received on the first business day after it is sent unless the sending party receives a delivery failure message. Each party is responsible for keeping its email address current and providing written notice of any change.</p>
 
       <h3>Severability</h3>
-      <p>If any provision of this Agreement is held by a court of competent jurisdiction to be invalid, illegal, or unenforceable, such provision shall be modified to the minimum extent necessary to make it valid, legal, and enforceable, or if such modification is not possible, such provision shall be severed from this Agreement. The remaining provisions remain in full force and effect.</p>
+      <p>If any provision of this Agreement is held by a court of competent jurisdiction to be invalid, illegal, or unenforceable, such provision shall be modified to the minimum extent necessary to make it valid, legal, and enforceable, or if such modification is not possible, such provision shall be severed from this Agreement. The invalidity of such provision shall not affect the validity of the remaining provisions of this Agreement, which shall remain in full force and effect.</p>
 
       <h3>Entire Agreement</h3>
       <p>This Agreement contains the entire agreement between the parties and supersedes all prior agreements and understandings, both written and oral, with respect to the subject matter hereof, except that any mutual non-disclosure agreement between the parties remains in effect.</p>
@@ -4077,6 +4193,59 @@ function renderAgreementTerms(details, { editable = false } = {}) {
         <div class="provider-signature-line" aria-hidden="true"></div>
         <p><strong>Name:</strong> Kris Rivenburgh<br /><strong>Title:</strong> Founder, Accessible.org<br /><strong>Date:</strong> ${escapeHtml(details.agreementDate || todayIsoDate())}</p>
       </div>
+    </div>
+  `;
+}
+
+function renderPublicSignaturePanel({ alreadySigned, canSign, payload, recipientName, signedDetails, signedAt }) {
+  return `
+    <div class="proposal-authorized-row">
+      <span>Duly authorized, for and on behalf of the Customer</span>
+    </div>
+    <div class="proposal-signature-area">
+      ${!canSign ? `
+        <section class="proposal-sign-panel">
+          <p class="helper">This document is view-only.</p>
+        </section>
+      ` : alreadySigned ? `
+        <section class="proposal-sign-panel proposal-signed-panel">
+          <div class="signed-agreement-summary">
+            <strong>Document signed</strong>
+            <div class="signature-field-grid">
+              ${signedDetails?.typedSignature && signedDetails.typedSignature !== "Drawn signature" ? `<p><span>Signature</span><strong>${escapeHtml(signedDetails.typedSignature)}</strong></p>` : ""}
+              <p><span>Name</span><strong>${escapeHtml(signedDetails?.signerName || recipientName)}</strong></p>
+              <p><span>Title</span><strong>${escapeHtml(signedDetails?.signerTitle || "-")}</strong></p>
+              <p><span>Date</span><strong>${escapeHtml(signedDetails?.signatureDate || payload.recipient?.signed_at || "-")}</strong></p>
+              <p><span>Signed at</span><strong>${escapeHtml(signedAt ? formatTime(signedAt) : "-")}</strong></p>
+            </div>
+            ${signedDetails?.signatureImage ? `<img class="signed-signature-image" src="${escapeHtml(signedDetails.signatureImage)}" alt="Drawn signature" />` : ""}
+            <button class="secondary" type="button" data-download-signed-pdf>Print / Download signed PDF</button>
+          </div>
+        </section>
+      ` : `
+        <form class="proposal-sign-panel" id="publicSignatureForm">
+          <p>I, ${escapeHtml(recipientName)}, agree to the terms of this document and consent to use the signature below as my digital signature.</p>
+          <div class="proposal-sign-tabs" role="tablist" aria-label="Signature method">
+            <button type="button" class="${publicSignatureDraftValue("signatureMode", "typing") === "typing" ? "active" : ""}" data-signature-mode-button="typing">▣ Sign by typing</button>
+            <button type="button" class="${publicSignatureDraftValue("signatureMode", "typing") === "drawing" ? "active" : ""}" data-signature-mode-button="drawing">✎ Sign by drawing</button>
+          </div>
+          <div data-signature-mode="typing" ${publicSignatureDraftValue("signatureMode", "typing") === "typing" ? "" : "hidden"}>
+            <label class="field"><span>Signature</span><input name="typedSignature" value="${escapeHtml(publicSignatureDraftValue("typedSignature"))}" autocomplete="off" /></label>
+          </div>
+          <div class="signature-drawing-panel" data-signature-mode="drawing" ${publicSignatureDraftValue("signatureMode", "typing") === "drawing" ? "" : "hidden"}>
+            <span class="field-label">Draw your signature</span>
+            <canvas class="signature-canvas" data-signature-canvas width="720" height="220" aria-label="Draw your signature"></canvas>
+            <input name="signatureImage" type="hidden" value="${escapeHtml(publicSignatureDraftValue("signatureImage"))}" />
+            <button class="link-button" type="button" data-clear-signature>Clear drawing</button>
+          </div>
+          <div class="signature-field-grid">
+            <label class="field"><span>Name</span><input name="signerName" value="${escapeHtml(publicSignatureDraftValue("signerName", recipientName))}" required autocomplete="name" /></label>
+            <label class="field"><span>Title</span><input name="signerTitle" value="${escapeHtml(publicSignatureDraftValue("signerTitle"))}" required autocomplete="organization-title" /></label>
+            <label class="field"><span>Date</span><input name="signatureDate" type="date" value="${escapeHtml(publicSignatureDraftValue("signatureDate", new Date().toISOString().slice(0, 10)))}" required /></label>
+          </div>
+          <button class="primary" type="submit">Accept and sign</button>
+        </form>
+      `}
     </div>
   `;
 }
@@ -4130,12 +4299,17 @@ function renderPublicSignature() {
   const recipientName = payload.recipient?.name || payload.recipient?.email || "recipient";
   const agreementTitle = agreement.title || payload.document?.title || "Proposal";
   const agreementDetails = parseAgreementDetailsFromSnapshot(agreement, payload);
+  const standaloneMnda = signatureDocumentKind(agreementDetails) === "mnda";
   const signedDetails = signedSignatureDetails(payload);
   const signedAt = payload.recipient?.signed_at
     || [...(payload.events || [])].reverse().find((event) => event.event_type === "signed")?.created_at
     || "";
-  const proposalPages = ["services", "training", "about", ...(agreementDetails.includeMnda ? ["mnda"] : []), "terms"];
-  const activeProposalPage = proposalPages.includes(state.publicProposalPage) ? state.publicProposalPage : "services";
+  const proposalPages = standaloneMnda
+    ? ["mnda"]
+    : ["services", "training", "about", ...(agreementDetails.includeMnda ? ["mnda"] : []), "terms"];
+  const activeProposalPage = proposalPages.includes(state.publicProposalPage)
+    ? state.publicProposalPage
+    : standaloneMnda ? "mnda" : "services";
   state.publicProposalPage = activeProposalPage;
   const proposalSectionClass = (page) => `proposal-section${page === activeProposalPage ? "" : " proposal-section-hidden"}`;
   const proposalNavButton = (page, label) => `
@@ -4146,11 +4320,13 @@ function renderPublicSignature() {
       <aside class="proposal-sidebar">
         ${brandLogo("signin")}
         <nav class="proposal-sidebar-nav" aria-label="Proposal sections">
-          ${proposalNavButton("services", "Services")}
-          ${proposalNavButton("training", "Training")}
-          ${proposalNavButton("about", "About")}
-          ${agreementDetails.includeMnda ? proposalNavButton("mnda", "MNDA") : ""}
-          ${proposalNavButton("terms", alreadySigned ? "Agreement" : "Terms")}
+          ${standaloneMnda ? proposalNavButton("mnda", "MNDA") : `
+            ${proposalNavButton("services", "Services")}
+            ${proposalNavButton("training", "Training")}
+            ${proposalNavButton("about", "About")}
+            ${agreementDetails.includeMnda ? proposalNavButton("mnda", "MNDA") : ""}
+            ${proposalNavButton("terms", alreadySigned ? "Agreement" : "Terms")}
+          `}
         </nav>
       </aside>
 
@@ -4396,67 +4572,21 @@ function renderPublicSignature() {
           </div>
         </section>
 
-        ${agreementDetails.includeMnda ? `
+        ${standaloneMnda || agreementDetails.includeMnda ? `
         <section class="${proposalSectionClass("mnda")} proposal-mnda-section" id="mnda">
           <h2>Mutual Confidentiality and Non-Disclosure Agreement</h2>
           <p class="proposal-section-lede">This mutual confidentiality agreement protects non-public information shared while Accessible.org evaluates and advises on the requested accessibility services.</p>
           ${renderMndaTerms(agreementDetails)}
+          ${standaloneMnda ? renderPublicSignaturePanel({ alreadySigned, canSign, payload, recipientName, signedDetails, signedAt }) : ""}
         </section>
         ` : ""}
 
-        <section class="${proposalSectionClass("terms")} proposal-terms-section" id="terms">
+        ${standaloneMnda ? "" : `<section class="${proposalSectionClass("terms")} proposal-terms-section" id="terms">
           <h2>Accessibility Services Agreement</h2>
           ${agreementDetails.includeMnda ? `<p class="proposal-section-lede">This proposal includes the MNDA shown in the preceding tab. The signature below applies to both documents.</p>` : ""}
           ${renderAgreementTerms(agreementDetails)}
-          <div class="proposal-authorized-row">
-            <span>Duly authorized, for and on behalf of the Customer</span>
-          </div>
-          <div class="proposal-signature-area">
-            ${!canSign ? `
-              <section class="proposal-sign-panel">
-                <p class="helper">This document is view-only.</p>
-              </section>
-            ` : alreadySigned ? `
-              <section class="proposal-sign-panel proposal-signed-panel">
-                <div class="signed-agreement-summary">
-                  <strong>Agreement signed</strong>
-                  <div class="signature-field-grid">
-                    ${signedDetails?.typedSignature && signedDetails.typedSignature !== "Drawn signature" ? `<p><span>Signature</span><strong>${escapeHtml(signedDetails.typedSignature)}</strong></p>` : ""}
-                    <p><span>Name</span><strong>${escapeHtml(signedDetails?.signerName || recipientName)}</strong></p>
-                    <p><span>Title</span><strong>${escapeHtml(signedDetails?.signerTitle || "-")}</strong></p>
-                    <p><span>Date</span><strong>${escapeHtml(signedDetails?.signatureDate || payload.recipient?.signed_at || "-")}</strong></p>
-                    <p><span>Signed at</span><strong>${escapeHtml(signedAt ? formatTime(signedAt) : "-")}</strong></p>
-                  </div>
-                  ${signedDetails?.signatureImage ? `<img class="signed-signature-image" src="${escapeHtml(signedDetails.signatureImage)}" alt="Drawn signature" />` : ""}
-                  <button class="secondary" type="button" data-download-signed-pdf>Print / Download signed PDF</button>
-                </div>
-              </section>
-            ` : `
-              <form class="proposal-sign-panel" id="publicSignatureForm">
-                <p>I, ${escapeHtml(recipientName)}, agree to the terms of this agreement and consent to use the signature below as my digital signature.</p>
-                <div class="proposal-sign-tabs" role="tablist" aria-label="Signature method">
-                  <button type="button" class="${publicSignatureDraftValue("signatureMode", "typing") === "typing" ? "active" : ""}" data-signature-mode-button="typing">▣ Sign by typing</button>
-                  <button type="button" class="${publicSignatureDraftValue("signatureMode", "typing") === "drawing" ? "active" : ""}" data-signature-mode-button="drawing">✎ Sign by drawing</button>
-                </div>
-                <div data-signature-mode="typing" ${publicSignatureDraftValue("signatureMode", "typing") === "typing" ? "" : "hidden"}>
-                  <label class="field"><span>Signature</span><input name="typedSignature" value="${escapeHtml(publicSignatureDraftValue("typedSignature"))}" autocomplete="off" /></label>
-                </div>
-                <div class="signature-drawing-panel" data-signature-mode="drawing" ${publicSignatureDraftValue("signatureMode", "typing") === "drawing" ? "" : "hidden"}>
-                  <span class="field-label">Draw your signature</span>
-                  <canvas class="signature-canvas" data-signature-canvas width="720" height="220" aria-label="Draw your signature"></canvas>
-                  <input name="signatureImage" type="hidden" value="${escapeHtml(publicSignatureDraftValue("signatureImage"))}" />
-                  <button class="link-button" type="button" data-clear-signature>Clear drawing</button>
-                </div>
-                <div class="signature-field-grid">
-                  <label class="field"><span>Name</span><input name="signerName" value="${escapeHtml(publicSignatureDraftValue("signerName", recipientName))}" required autocomplete="name" /></label>
-                  <label class="field"><span>Title</span><input name="signerTitle" value="${escapeHtml(publicSignatureDraftValue("signerTitle"))}" required autocomplete="organization-title" /></label>
-                  <label class="field"><span>Date</span><input name="signatureDate" type="date" value="${escapeHtml(publicSignatureDraftValue("signatureDate", new Date().toISOString().slice(0, 10)))}" required /></label>
-                </div>
-                <button class="primary" type="submit">Accept and sign</button>
-              </form>
-            `}
-          </div>
-        </section>
+          ${renderPublicSignaturePanel({ alreadySigned, canSign, payload, recipientName, signedDetails, signedAt })}
+        </section>`}
       </div>
       ${toastHtml()}
     </main>
@@ -4819,6 +4949,7 @@ function render() {
     "admin-request-detail": adminRequestDetailPage,
     "admin-messages": adminMessagesPage,
     "admin-documents": signatureDocumentsPage,
+    "admin-mnda": mndaDocumentsPage,
     "admin-team": adminTeamPage,
     "admin-settings": adminSettingsPage
   }[state.page]();
@@ -5035,8 +5166,31 @@ function attachEvents() {
   document.querySelectorAll("[data-show-proposal-form]").forEach((button) => {
     button.addEventListener("click", () => {
       state.proposalFormOpen = true;
+      state.signatureDocumentKind = button.dataset.showProposalForm === "mnda" ? "mnda" : "proposal";
+      state.signatureDraft = state.signatureDocumentKind === "mnda" ? { documentKind: "mnda", title: "Mutual Confidentiality and Non-Disclosure Agreement", proposalGenerated: false } : {};
       render();
       document.querySelector("[data-signature-client-select]")?.focus();
+    });
+  });
+
+  document.querySelectorAll("[data-signature-document-kind]").forEach((button) => {
+    button.addEventListener("click", () => {
+      const form = button.closest("form");
+      if (form) signatureDraftFromForm(form);
+      const documentKind = button.dataset.signatureDocumentKind === "mnda" ? "mnda" : "proposal";
+      state.signatureDocumentKind = documentKind;
+      state.signatureDraft = {
+        ...state.signatureDraft,
+        documentKind,
+        title: documentKind === "mnda" ? "Mutual Confidentiality and Non-Disclosure Agreement" : "Accessibility Services Proposal",
+        proposalGenerated: documentKind === "mnda"
+          ? Boolean(state.signatureDraft?.requestId)
+          : Boolean(state.signatureDraft?.proposalGenerated && state.signatureDraft?.documentKind === "proposal"),
+        agreementPrompt: documentKind === "mnda" ? "" : state.signatureDraft?.agreementPrompt || "",
+        proposalComposerDraft: documentKind === "mnda" ? "" : state.signatureDraft?.proposalComposerDraft || "",
+        proposalMessages: documentKind === "mnda" ? [] : state.signatureDraft?.proposalMessages || []
+      };
+      render();
     });
   });
 
@@ -5279,6 +5433,7 @@ function attachEvents() {
       const details = parseAgreementDetailsFromSnapshot(documentToEdit.agreement || {}, { document: documentToEdit });
       state.signatureDraft = {
         ...details,
+        documentKind: signatureDocumentKind(details),
         includeMnda: details.includeMnda === true,
         title: documentToEdit.title || "Accessibility Services Proposal",
         clientId: request.client_id,
@@ -5292,6 +5447,7 @@ function attachEvents() {
           role: index === 0 ? "signer" : "viewer"
         }))
       };
+      state.signatureDocumentKind = signatureDocumentKind(details);
       state.signatureClientSelection = request.client_id;
       state.proposalFormOpen = true;
       state.proposalViewer = null;
@@ -5356,8 +5512,12 @@ function attachEvents() {
       if (event.currentTarget.value) {
         state.signatureDraft = {
           ...state.signatureDraft,
-          ...agreementDefaultsForRequest(state.activeRequest),
-          proposalGenerated: false,
+          ...(state.signatureDocumentKind === "mnda"
+            ? mndaDefaultsForRequest(state.activeRequest)
+            : agreementDefaultsForRequest(state.activeRequest)),
+          documentKind: state.signatureDocumentKind,
+          title: state.signatureDocumentKind === "mnda" ? "Mutual Confidentiality and Non-Disclosure Agreement" : "Accessibility Services Proposal",
+          proposalGenerated: state.signatureDocumentKind === "mnda",
           agreementPrompt: "",
           proposalComposerDraft: "",
           proposalMessages: []
@@ -6437,6 +6597,7 @@ function resetSessionState() {
   state.skipMessageDraftCapture = false;
   state.ccContactDrafts = {};
   state.signatureDraft = {};
+  state.signatureDocumentKind = "proposal";
   state.pendingActions = new Set();
   state.aiAssistantDraft = "";
   state.aiAssistantMessages = [];

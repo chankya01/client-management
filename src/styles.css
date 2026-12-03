@@ -2075,6 +2075,34 @@ a {
   margin-top: 24px;
 }
 
+.signature-document-tabs {
+  display: flex;
+  gap: 8px;
+  margin: 0 0 20px;
+  border-bottom: 1px solid var(--line);
+}
+
+.signature-document-tabs button {
+  appearance: none;
+  background: transparent;
+  border: 0;
+  border-bottom: 3px solid transparent;
+  color: var(--muted);
+  cursor: pointer;
+  font: inherit;
+  font-weight: 800;
+  padding: 10px 16px 12px;
+}
+
+.signature-document-tabs button:hover,
+.signature-document-tabs button.active {
+  color: var(--blue);
+}
+
+.signature-document-tabs button.active {
+  border-bottom-color: var(--blue);
+}
+
 .signature-document-actions {
   align-items: center;
   display: inline-flex;

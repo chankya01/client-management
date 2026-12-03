@@ -1768,12 +1768,22 @@ export async function createSignatureDocument({
         };
       })
     };
+    let demoDocumentKind = "proposal";
+    try {
+      const parsedAgreement = JSON.parse(String(agreementText || ""));
+      demoDocumentKind = parsedAgreement?.documentKind === "mnda" || parsedAgreement?.kind === "accessible_mnda_v1"
+        ? "mnda"
+        : "proposal";
+    } catch {
+      demoDocumentKind = "proposal";
+    }
+    const demoDocumentLabel = demoDocumentKind === "mnda" ? "MNDA" : "Proposal";
     demoSignatureDocuments.unshift(document);
     demoMessages.push({
       id: crypto.randomUUID(),
       request_id: request.id,
       sender_id: profile.id,
-        message: `${requiresSignature ? "Proposal ready for review" : "Proposal shared"}: ${document.title}.\nOpen proposal: ${document.recipients[0]?.signing_url || ""}`,
+        message: `${requiresSignature ? `${demoDocumentLabel} ready for review` : `${demoDocumentLabel} shared`}: ${document.title}.\nOpen ${demoDocumentLabel.toLowerCase()}: ${document.recipients[0]?.signing_url || ""}`,
       is_internal: false,
       created_at: new Date().toISOString(),
       profiles: { full_name: profile.full_name, role: profile.role }

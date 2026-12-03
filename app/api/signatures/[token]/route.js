@@ -252,6 +252,8 @@ export async function POST(request, { params }) {
       tablePath("requests", `?select=id,request_number,title,client_id&id=eq.${encodeValue(payload.document.request_id)}&limit=1`)
     );
     const requestRowForSignature = requestRowsForSignature?.[0];
+    const isMnda = payload.agreement?.documentKind === "mnda" || payload.agreement?.kind === "accessible_mnda_v1";
+    const documentLabel = isMnda ? "MNDA" : "Agreement";
     await supabaseAdminFetch(tablePath("signature_documents", `?id=eq.${encodeValue(payload.document.id)}`), {
       method: "PATCH",
       body: JSON.stringify({
@@ -281,8 +283,8 @@ export async function POST(request, { params }) {
     let signedMessageCreated = false;
     const signedAgreementUrl = `${publicAppOrigin(request)}/sign/${payload.recipient.signing_token}`;
     const signedMessage = allSigned
-      ? `Agreement signed by ${payload.recipient.name || payload.recipient.email}: ${payload.document.title || "Accessibility Services Proposal"}. Signed at: ${now}. The signed agreement is ready to download.\nOpen signed agreement: ${signedAgreementUrl}`
-      : `Agreement signed by ${payload.recipient.name || payload.recipient.email}: ${payload.document.title || "Accessibility Services Proposal"}`;
+      ? `${documentLabel} signed by ${payload.recipient.name || payload.recipient.email}: ${payload.document.title || "Accessibility Services Proposal"}. Signed at: ${now}. The signed ${documentLabel.toLowerCase()} is ready to download.\nOpen signed ${documentLabel.toLowerCase()}: ${signedAgreementUrl}`
+      : `${documentLabel} signed by ${payload.recipient.name || payload.recipient.email}: ${payload.document.title || "Accessibility Services Proposal"}`;
     try {
       const senderId = payload.document.uploaded_by
         || (await profileForRecipientEmail(payload.recipient.email))?.id;

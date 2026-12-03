@@ -99,7 +99,15 @@ async function ensureCompletedAgreementMessage(document, recipients, events, ori
 
   const signerName = signer.name || signer.email || "Client";
   const title = document.title || "Accessibility Services Proposal";
-  const marker = `Agreement signed by ${signerName}: ${title}`;
+  let documentLabel = "Agreement";
+  try {
+    const snapshot = (events || []).find((event) => event.event_type === "agreement_snapshot");
+    const parsed = snapshot?.event_note ? JSON.parse(snapshot.event_note) : null;
+    if (parsed?.documentKind === "mnda" || parsed?.kind === "accessible_mnda_v1") documentLabel = "MNDA";
+  } catch {
+    documentLabel = "Agreement";
+  }
+  const marker = `${documentLabel} signed by ${signerName}: ${title}`;
   const existingMessages = await supabaseAdminFetch(
     tablePath("request_messages", `?select=id,message&request_id=eq.${encodeValue(document.request_id)}&order=created_at.desc&limit=100`)
   );
@@ -110,7 +118,7 @@ async function ensureCompletedAgreementMessage(document, recipients, events, ori
     body: JSON.stringify({
       request_id: document.request_id,
       sender_id: document.uploaded_by,
-      message: `${marker}. Signed at: ${signer.signed_at || "-"}. The signed agreement is ready to download.\nOpen signed agreement: ${origin}/sign/${signer.signing_token}`,
+      message: `${marker}. Signed at: ${signer.signed_at || "-"}. The signed ${documentLabel.toLowerCase()} is ready to download.\nOpen signed ${documentLabel.toLowerCase()}: ${origin}/sign/${signer.signing_token}`,
       is_internal: false
     })
   });
@@ -236,6 +244,16 @@ export async function POST(request) {
     if (!agreement.agreementText) {
       return apiJson({ error: "Add the agreement text before sending." }, 400);
     }
+    let documentKind = "proposal";
+    try {
+      const parsedAgreement = JSON.parse(agreement.agreementText);
+      documentKind = parsedAgreement?.documentKind === "mnda" || parsedAgreement?.kind === "accessible_mnda_v1"
+        ? "mnda"
+        : "proposal";
+    } catch {
+      documentKind = "proposal";
+    }
+    const documentLabel = documentKind === "mnda" ? "MNDA" : "Proposal";
 
     const createdDocuments = await supabaseAdminFetch(tablePath("signature_documents"), {
       method: "POST",
@@ -305,7 +323,7 @@ export async function POST(request) {
         body: JSON.stringify({
           request_id: requestId,
           sender_id: profile.id,
-          message: `${requiresSignature ? "Proposal ready for review" : "Proposal shared"}: ${document.title || "Accessibility Services Proposal"}.\n${proposalLinks ? `Open proposal:\n${proposalLinks}` : "Recipients received their private link by email."}`,
+          message: `${requiresSignature ? `${documentLabel} ready for review` : `${documentLabel} shared`}: ${document.title || (documentKind === "mnda" ? "Mutual Confidentiality and Non-Disclosure Agreement" : "Accessibility Services Proposal")}.\n${proposalLinks ? `Open ${documentLabel.toLowerCase()}:\n${proposalLinks}` : "Recipients received their private link by email."}`,
           is_internal: false
         })
       });
@@ -317,7 +335,9 @@ export async function POST(request) {
 
     const emailResults = await Promise.all((recipientRows || []).map(async (recipient) => {
       const signingUrl = `${origin}/sign/${recipient.signing_token}`;
-      const emailText = `Hi ${recipient.name || "there"},\n\nA proposal is ready for your review: ${document.title || "Accessibility Services Proposal"}.\n\nOpen the proposal here:\n${signingUrl}\n\nYou can reply to this email to continue the same conversation.`;
+      const documentArticle = documentKind === "mnda" ? "an MNDA" : "a proposal";
+      const documentNoun = documentKind === "mnda" ? "MNDA" : "proposal";
+      const emailText = `Hi ${recipient.name || "there"},\n\n${documentArticle} is ready for your review: ${document.title || (documentKind === "mnda" ? "Mutual Confidentiality and Non-Disclosure Agreement" : "Accessibility Services Proposal")}.\n\nOpen the ${documentNoun} here:\n${signingUrl}\n\nYou can reply to this email to continue the same conversation.`;
       const protonResult = requestRow
         ? await sendProtonOutbound({
           requestRow,
