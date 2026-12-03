@@ -2806,7 +2806,7 @@ function proposalViewerModal() {
         <div class="proposal-viewer-document" data-proposal-viewer-document>
           ${standaloneMnda
             ? `<section class="proposal-preview-mnda"><h2>Mutual Confidentiality and Non-Disclosure Agreement</h2>${renderMndaTerms(details)}</section>`
-            : `${details.includeMnda ? `<section class="proposal-preview-mnda"><h2>Mutual Confidentiality and Non-Disclosure Agreement</h2>${renderMndaTerms(details)}</section>` : ""}${renderAgreementTerms(details)}`}
+            : renderAgreementTerms(details)}
         </div>
       </section>
     </div>
@@ -2872,16 +2872,19 @@ function sentProposalFileRow(document) {
   `;
 }
 
-function sentProposalsCard(documents) {
-  const sortedDocuments = [...documents].sort((left, right) => (
+function sentProposalsCard(documents, documentKind = "") {
+  const filteredDocuments = documentKind
+    ? documents.filter((document) => signatureDocumentKind(parseAgreementDetailsFromSnapshot(document.agreement || {}, { document })) === documentKind)
+    : documents;
+  const sortedDocuments = [...filteredDocuments].sort((left, right) => (
     new Date(right.sent_at || right.created_at || 0).getTime() - new Date(left.sent_at || left.created_at || 0).getTime()
   ));
   return `
     <section class="card sent-proposals-card">
       <div class="section-heading-row">
-        <p class="section-label sent-proposals-title">Proposal and MNDA List</p>
+        <p class="section-label sent-proposals-title">${documentKind === "mnda" ? "MNDA List" : documentKind === "proposal" ? "Proposal List" : "Proposal and MNDA List"}</p>
       </div>
-      <p class="helper">Select a proposal or MNDA file name to open the full document.</p>
+      <p class="helper">Select a ${documentKind === "mnda" ? "MNDA" : "proposal"} file name to open the full document.</p>
       <div class="sent-proposals-dropdown" role="list">
         ${sortedDocuments.map((document) => sentProposalFileRow(document)).join("") || `<p class="helper">No proposals or MNDAs have been sent yet.</p>`}
       </div>
@@ -3251,7 +3254,7 @@ function agreementDetailsFromFormData(formData, request) {
     validationIncluded: textValue("validationIncluded"),
     technicalSupportIncluded: textValue("technicalSupportIncluded"),
     vpatIncluded: textValue("vpatIncluded"),
-    includeMnda: documentKind === "proposal" && state.signatureDraft?.includeMnda === true
+    includeMnda: false
   };
 }
 
@@ -3453,7 +3456,6 @@ function proposalBuilderPreview(request) {
       </div>
       <div class="proposal-builder-preview-document" data-proposal-preview-document>
         <div data-proposal-preview-output>
-          ${draft.includeMnda ? `<section class="proposal-preview-mnda"><h2>Mutual Confidentiality and Non-Disclosure Agreement</h2>${renderMndaTerms(draft)}</section>` : ""}
           ${renderAgreementTerms(draft, { editable: true })}
         </div>
       </div>
@@ -3549,10 +3551,6 @@ function signatureDocumentsPage({ forcedKind = "" } = {}) {
       ${isInternal() && showProposalForm ? `
         <form class="proposal-builder" id="signatureDocumentForm">
           <div class="proposal-builder-selection">
-          <div class="signature-document-tabs" role="tablist" aria-label="Document type">
-            <button class="${documentKind === "proposal" ? "active" : ""}" type="button" role="tab" aria-selected="${documentKind === "proposal"}" data-signature-document-kind="proposal">Proposal</button>
-            <button class="${documentKind === "mnda" ? "active" : ""}" type="button" role="tab" aria-selected="${documentKind === "mnda"}" data-signature-document-kind="mnda">MNDA</button>
-          </div>
           <div class="form-grid">
             <label class="field"><span>Client</span>
               <select name="clientId" data-signature-client-select required>
@@ -3586,9 +3584,16 @@ function signatureDocumentsPage({ forcedKind = "" } = {}) {
           </div>
         </form>
       ` : ""}
-      ${sentProposalsCard(state.signatureDocuments)}
+      ${sentProposalsCard(state.signatureDocuments, documentKind)}
     </section>
   `;
+}
+
+function proposalDocumentsPage() {
+  const forcedKind = state.proposalFormOpen
+    ? signatureDocumentKind(state.signatureDraft)
+    : "proposal";
+  return signatureDocumentsPage({ forcedKind });
 }
 
 function mndaDocumentsPage() {
@@ -3855,7 +3860,7 @@ function renderMndaTerms(details = {}) {
       ${paragraph("All notices shall be in writing and delivered by email to the address the receiving party has designated for notices (or, absent a designation, the address it regularly uses to correspond with the sending party). A notice is deemed received on the first business day after it is sent unless the sending party receives a delivery failure message. Each party is responsible for monitoring its designated address.")}
 
       <h3>Signatures</h3>
-      ${paragraph("In witness whereof, the parties have executed this Agreement as of the Effective Date. The signature fields in the Agreement tab apply to this MNDA and the Services Agreement when both are included.")}
+      ${paragraph("In witness whereof, the parties have executed this Agreement as of the Effective Date. The signature fields in this Agreement apply only to this standalone MNDA.")}
       <h4>Accessible.org, LLC</h4>
       <div class="provider-signature-block">
         <div class="provider-signature" role="img" aria-label="Signature of Kris Rivenburgh">Kris Rivenburgh</div>
@@ -3967,6 +3972,7 @@ function renderAgreementTerms(details, { editable = false } = {}) {
 
   return `
     <div class="proposal-terms-content">
+      <h1 class="agreement-document-title">Accessibility Services Agreement</h1>
       <p class="agreement-intro ${editable ? "proposal-inline-editable" : ""}" ${editable ? 'contenteditable="true" data-proposal-inline-edit="agreementIntro" role="textbox" spellcheck="true"' : ""}>${escapeHtml(agreementIntroText)}</p>
 
       <h3>Project Overview</h3>
@@ -3975,18 +3981,12 @@ function renderAgreementTerms(details, { editable = false } = {}) {
 
       <h3>Key Terms</h3>
       <p>Below are key provisions of this Agreement. The full terms govern.</p>
-      <h4>Total Cost</h4>
-      <p>${proposalInlineText(totalCost, "totalCost", editable)}. Payment terms are set forth in the Payment Terms section.</p>
-      <h4>Electronic Payment Only</h4>
-      <p>All payments must be made electronically. Physical checks and third-party payment platforms (e.g., Bill.com, Rippling, etc.) are not accepted. Wire transfer or ACH is preferred for agreements with a Total Cost over $10,000.</p>
-      <h4>Accessibility Tracker</h4>
-      <p>${escapeHtml(trackerText)}</p>
-      <h4>Scope</h4>
-      <p>The scope named in this Agreement is final upon execution. Post-execution changes are addressed through Addendum and may involve additional fees.</p>
-      <h4>Technical Support Hours</h4>
-      <p>Technical support hours are available for up to 5 hours and are available until the project is complete. If more than 30 minutes of technical support remains, that time will be available as a credit for up to 10 months from the date of payment. Additional technical support hours are available at $140 an hour.</p>
-      <h4>Validation Windows</h4>
-      <p>${escapeHtml(validationText)}</p>
+      <p><strong>Total Cost:</strong> ${proposalInlineText(totalCost, "totalCost", editable)}. Payment terms are set forth in the Payment Terms section.</p>
+      <p><strong>Electronic Payment Only:</strong> All payments must be made electronically. Physical checks and third-party payment platforms (e.g., Bill.com, Rippling, etc.) are not accepted. Wire transfer or ACH is preferred for agreements with a Total Cost over $10,000.</p>
+      <p><strong>Accessibility Tracker:</strong> ${escapeHtml(trackerText)}</p>
+      <p><strong>Scope:</strong> The scope named in this Agreement is final upon execution. Post-execution changes are addressed through Addendum and may involve additional fees.</p>
+      <p><strong>Technical Support Hours:</strong> Technical support hours are available for up to 5 hours and are available until the project is complete. If more than 30 minutes of technical support remains, that time will be available as a credit for up to 10 months from the date of payment. Additional technical support hours are available at $140 an hour.</p>
+      <p><strong>Validation Windows:</strong> ${escapeHtml(validationText)}</p>
 
       <h3>Project Timeline</h3>
       <p>Project start date is one day after payment is received by Service Provider. If access to content within scope is required and has not been provided when payment is received, the project start date is one day after Service Provider receives working access.</p>
@@ -4306,7 +4306,7 @@ function renderPublicSignature() {
     || "";
   const proposalPages = standaloneMnda
     ? ["mnda"]
-    : ["services", "training", "about", ...(agreementDetails.includeMnda ? ["mnda"] : []), "terms"];
+    : ["services", "training", "about", "terms"];
   const activeProposalPage = proposalPages.includes(state.publicProposalPage)
     ? state.publicProposalPage
     : standaloneMnda ? "mnda" : "services";
@@ -4324,7 +4324,6 @@ function renderPublicSignature() {
             ${proposalNavButton("services", "Services")}
             ${proposalNavButton("training", "Training")}
             ${proposalNavButton("about", "About")}
-            ${agreementDetails.includeMnda ? proposalNavButton("mnda", "MNDA") : ""}
             ${proposalNavButton("terms", alreadySigned ? "Agreement" : "Terms")}
           `}
         </nav>
@@ -4572,7 +4571,7 @@ function renderPublicSignature() {
           </div>
         </section>
 
-        ${standaloneMnda || agreementDetails.includeMnda ? `
+        ${standaloneMnda ? `
         <section class="${proposalSectionClass("mnda")} proposal-mnda-section" id="mnda">
           <h2>Mutual Confidentiality and Non-Disclosure Agreement</h2>
           <p class="proposal-section-lede">This mutual confidentiality agreement protects non-public information shared while Accessible.org evaluates and advises on the requested accessibility services.</p>
@@ -4583,7 +4582,6 @@ function renderPublicSignature() {
 
         ${standaloneMnda ? "" : `<section class="${proposalSectionClass("terms")} proposal-terms-section" id="terms">
           <h2>Accessibility Services Agreement</h2>
-          ${agreementDetails.includeMnda ? `<p class="proposal-section-lede">This proposal includes the MNDA shown in the preceding tab. The signature below applies to both documents.</p>` : ""}
           ${renderAgreementTerms(agreementDetails)}
           ${renderPublicSignaturePanel({ alreadySigned, canSign, payload, recipientName, signedDetails, signedAt })}
         </section>`}
@@ -4948,7 +4946,7 @@ function render() {
     "admin-requests": adminRequestsPage,
     "admin-request-detail": adminRequestDetailPage,
     "admin-messages": adminMessagesPage,
-    "admin-documents": signatureDocumentsPage,
+    "admin-documents": proposalDocumentsPage,
     "admin-mnda": mndaDocumentsPage,
     "admin-team": adminTeamPage,
     "admin-settings": adminSettingsPage
@@ -5173,26 +5171,6 @@ function attachEvents() {
     });
   });
 
-  document.querySelectorAll("[data-signature-document-kind]").forEach((button) => {
-    button.addEventListener("click", () => {
-      const form = button.closest("form");
-      if (form) signatureDraftFromForm(form);
-      const documentKind = button.dataset.signatureDocumentKind === "mnda" ? "mnda" : "proposal";
-      state.signatureDocumentKind = documentKind;
-      state.signatureDraft = {
-        ...state.signatureDraft,
-        documentKind,
-        title: documentKind === "mnda" ? "Mutual Confidentiality and Non-Disclosure Agreement" : "Accessibility Services Proposal",
-        proposalGenerated: documentKind === "mnda"
-          ? Boolean(state.signatureDraft?.requestId)
-          : Boolean(state.signatureDraft?.proposalGenerated && state.signatureDraft?.documentKind === "proposal"),
-        agreementPrompt: documentKind === "mnda" ? "" : state.signatureDraft?.agreementPrompt || "",
-        proposalComposerDraft: documentKind === "mnda" ? "" : state.signatureDraft?.proposalComposerDraft || "",
-        proposalMessages: documentKind === "mnda" ? [] : state.signatureDraft?.proposalMessages || []
-      };
-      render();
-    });
-  });
 
   document.querySelectorAll("[data-cancel-proposal-form]").forEach((button) => {
     button.addEventListener("click", () => {
@@ -5345,6 +5323,11 @@ function attachEvents() {
 
   document.querySelectorAll("[data-page]").forEach((button) => {
     button.addEventListener("click", async () => {
+      if (["admin-documents", "admin-mnda"].includes(button.dataset.page)
+        && button.dataset.page !== state.page) {
+        state.proposalFormOpen = false;
+        clearSignatureDraft();
+      }
       await goToPage(button.dataset.page);
     });
   });
@@ -5434,7 +5417,7 @@ function attachEvents() {
       state.signatureDraft = {
         ...details,
         documentKind: signatureDocumentKind(details),
-        includeMnda: details.includeMnda === true,
+        includeMnda: false,
         title: documentToEdit.title || "Accessibility Services Proposal",
         clientId: request.client_id,
         requestId: request.id,
@@ -5451,7 +5434,7 @@ function attachEvents() {
       state.signatureClientSelection = request.client_id;
       state.proposalFormOpen = true;
       state.proposalViewer = null;
-      state.page = "admin-documents";
+      state.page = signatureDocumentKind(details) === "mnda" ? "admin-mnda" : "admin-documents";
       render();
       window.scrollTo({ top: 0, behavior: "smooth" });
     });
@@ -5605,7 +5588,6 @@ function attachEvents() {
     signatureDocumentForm.addEventListener("change", (event) => {
       if (event.target?.type === "file") return;
       signatureDraftFromForm(signatureDocumentForm);
-      if (event.target?.name === "includeMnda") render();
     });
     signatureDocumentForm.addEventListener("focusout", () => {
       signatureDraftFromForm(signatureDocumentForm);
