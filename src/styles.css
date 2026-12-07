@@ -3452,6 +3452,20 @@ a {
   text-decoration: none;
 }
 
+.uploaded-proposal-document-frame {
+  background: #fff;
+  border: 1px solid #dfe6ef;
+  border-radius: 12px;
+  display: block;
+  height: min(1100px, 78vh);
+  min-height: 720px;
+  width: 100%;
+}
+
+.uploaded-proposal-download {
+  margin: 14px 0 0;
+}
+
 .proposal-builder-preview-document {
   background: #fff;
   border: 1px solid #dfe6ef;

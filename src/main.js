@@ -4660,12 +4660,19 @@ function renderPublicSignaturePanel({ alreadySigned, canSign, payload, recipient
   `;
 }
 
+function officeDocumentViewerUrl(documentUrl) {
+  return documentUrl
+    ? `https://view.officeapps.live.com/op/embed.aspx?src=${encodeURIComponent(documentUrl)}`
+    : "";
+}
+
 function renderPublicUploadedProposal(payload, agreementDetails, { alreadySigned, canSign, recipientName, signedDetails, signedAt }) {
   const uploadedMnda = signatureDocumentKind(agreementDetails) === "uploaded-mnda";
   const documentLabel = uploadedMnda ? "MNDA" : "proposal";
   const fileName = agreementDetails.uploadedFileName || payload.document?.file_name || payload.document?.title || `Uploaded ${documentLabel}.docx`;
   const documentUrl = payload.document_url || agreementDetails.uploadedFileUrl || "";
   const title = agreementDetails.title || payload.document?.title || fileName;
+  const officeViewerUrl = officeDocumentViewerUrl(documentUrl);
   root.innerHTML = `
     <main class="proposal-site uploaded-proposal-site">
       <aside class="proposal-sidebar">
@@ -4678,14 +4685,8 @@ function renderPublicUploadedProposal(payload, agreementDetails, { alreadySigned
         <section class="proposal-section uploaded-proposal-section" id="uploaded-document">
           <h1>${escapeHtml(title)}</h1>
           <div class="uploaded-proposal-viewer">
-            <div class="uploaded-proposal-preview-card">
-              <span class="uploaded-proposal-icon" aria-hidden="true">DOCX</span>
-              <div>
-                <h2>Uploaded Word ${documentLabel}</h2>
-                <p>This is the original ${documentLabel} file provided by Accessible.org. Its wording and formatting are unchanged.</p>
-                ${documentUrl ? `<a class="primary" href="${escapeHtml(documentUrl)}" download="${escapeHtml(fileName)}" target="_blank" rel="noopener noreferrer">Download Word ${documentLabel}</a>` : `<p class="helper">The Word file is temporarily unavailable. Contact the sender for a new link.</p>`}
-              </div>
-            </div>
+            ${officeViewerUrl ? `<iframe class="uploaded-proposal-document-frame" title="${escapeHtml(title)}" src="${escapeHtml(officeViewerUrl)}" loading="lazy"></iframe>` : `<p class="helper">The Word file is temporarily unavailable. Contact the sender for a new link.</p>`}
+            ${documentUrl ? `<p class="uploaded-proposal-download"><a class="secondary" href="${escapeHtml(documentUrl)}" download="${escapeHtml(fileName)}" target="_blank" rel="noopener noreferrer">Download Word ${documentLabel}</a></p>` : ""}
           </div>
           ${renderPublicSignaturePanel({ alreadySigned, canSign, payload, recipientName, signedDetails, signedAt })}
         </section>
@@ -5048,14 +5049,8 @@ function renderPublicSignature() {
           <h2>${uploadedProposal ? escapeHtml(agreementTitle) : "Accessibility Services Agreement"}</h2>
           ${uploadedProposal ? `
             <div class="uploaded-proposal-viewer">
-              <div class="uploaded-proposal-preview-card">
-                <span class="uploaded-proposal-icon" aria-hidden="true">DOCX</span>
-                <div>
-                  <h3>${escapeHtml(agreementTitle || uploadedProposalFileName)}</h3>
-                  <p>This is the original proposal file provided by Accessible.org. Its wording and formatting are unchanged.</p>
-                  ${uploadedProposalDocumentUrl ? `<a class="primary" href="${escapeHtml(uploadedProposalDocumentUrl)}" target="_blank" rel="noopener noreferrer">Preview Word proposal</a><a class="secondary" href="${escapeHtml(uploadedProposalDocumentUrl)}" download="${escapeHtml(uploadedProposalFileName)}" target="_blank" rel="noopener noreferrer">Download Word proposal</a>` : `<p class="helper">The Word file is temporarily unavailable. Contact the sender for a new link.</p>`}
-                </div>
-              </div>
+              ${uploadedProposalDocumentUrl ? `<iframe class="uploaded-proposal-document-frame" title="${escapeHtml(agreementTitle || uploadedProposalFileName)}" src="${escapeHtml(officeDocumentViewerUrl(uploadedProposalDocumentUrl))}" loading="lazy"></iframe>` : `<p class="helper">The Word file is temporarily unavailable. Contact the sender for a new link.</p>`}
+              ${uploadedProposalDocumentUrl ? `<p class="uploaded-proposal-download"><a class="secondary" href="${escapeHtml(uploadedProposalDocumentUrl)}" download="${escapeHtml(uploadedProposalFileName)}" target="_blank" rel="noopener noreferrer">Download Word proposal</a></p>` : ""}
             </div>
           ` : renderAgreementTerms(agreementDetails)}
           ${renderPublicSignaturePanel({ alreadySigned, canSign, payload, recipientName, signedDetails, signedAt })}
