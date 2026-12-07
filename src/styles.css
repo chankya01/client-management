@@ -3332,9 +3332,18 @@ a {
 .proposal-builder-preview-actions {
   align-items: center;
   display: inline-flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   gap: 12px;
   justify-content: flex-end;
+}
+
+.proposal-builder-preview-actions > button,
+.proposal-builder-preview-actions > a,
+.proposal-builder-preview-actions > .status-pill,
+.proposal-viewer-actions > button,
+.proposal-viewer-actions > a {
+  flex: 0 0 auto;
+  white-space: nowrap;
 }
 
 .signature-document-header-actions {
@@ -3526,6 +3535,7 @@ a {
 .proposal-viewer-actions {
   align-items: center;
   display: inline-flex;
+  flex-wrap: nowrap;
   gap: 12px;
 }
 

@@ -2873,7 +2873,7 @@ function proposalViewerModal() {
             ${proposalDocument && !proposalIsSigned ? `<button class="secondary signature-document-link" type="button" data-edit-proposal="${escapeHtml(proposalDocument.id)}">Edit and resend</button>` : ""}
             ${proposalUrl ? `<a class="secondary signature-document-link" href="${escapeHtml(proposalUrl)}" target="_blank" rel="noopener noreferrer">${proposalIsSigned ? "Open signed agreement" : "Open client view"}</a>` : ""}
             ${uploadedDocument && uploadedFileUrl
-              ? `<a class="secondary signature-document-link" href="${escapeHtml(uploadedFileUrl)}" target="_blank" rel="noopener noreferrer">Preview original</a><a class="secondary signature-document-link" href="${escapeHtml(uploadedFileUrl)}" download="${escapeHtml(details.uploadedFileName || title)}" target="_blank" rel="noopener noreferrer">Download Word file</a>`
+              ? `<a class="secondary signature-document-link" href="${escapeHtml(uploadedFileUrl)}" download="${escapeHtml(details.uploadedFileName || title)}" target="_blank" rel="noopener noreferrer">Download Word file</a>`
               : `<button class="secondary signature-document-link" type="button" data-print-agreement="${isDraft ? "draft" : escapeHtml(documentId)}">Print / Download PDF</button>`}
             <button class="proposal-viewer-close" type="button" aria-label="Close proposal preview" data-close-proposal-view>×</button>
           </div>
@@ -2891,7 +2891,7 @@ function proposalViewerModal() {
                 </div>
               </div>`
             : standaloneMnda
-            ? `<section class="proposal-preview-mnda"><h2>Mutual Confidentiality and Non-Disclosure Agreement</h2>${renderMndaTerms(details)}</section>`
+            ? `<section class="proposal-preview-mnda"><h2>Mutual Confidentiality and Non-Disclosure Agreement</h2>${renderMndaTerms(details, { editable: isDraft })}</section>`
             : renderAgreementTerms(details)}
         </div>
       </section>
@@ -3568,7 +3568,7 @@ function proposalBuilderPreview(request) {
           </div>
           <div class="proposal-builder-preview-actions">
             <span class="status-pill success">Ready to send</span>
-            ${draft.uploadedFileUrl ? `<a class="secondary signature-document-link" href="${escapeHtml(draft.uploadedFileUrl)}" target="_blank" rel="noopener noreferrer">Preview original</a><a class="secondary signature-document-link" href="${escapeHtml(draft.uploadedFileUrl)}" download="${escapeHtml(fileName)}">Download Word file</a>` : ""}
+            ${draft.uploadedFileUrl ? `<button class="secondary signature-document-link" type="button" data-open-proposal-view="draft">Preview</button><a class="secondary signature-document-link" href="${escapeHtml(draft.uploadedFileUrl)}" download="${escapeHtml(fileName)}">Download Word file</a>` : ""}
           </div>
         </div>
         <div class="proposal-builder-preview-document uploaded-proposal-preview" data-proposal-preview-document>
@@ -3611,7 +3611,7 @@ function proposalBuilderPreview(request) {
         </div>
         <div class="proposal-builder-preview-document" data-proposal-preview-document>
           <div data-proposal-preview-output>
-            ${renderMndaTerms(draft)}
+            ${renderMndaTerms(draft, { editable: true })}
           </div>
         </div>
       </section>
@@ -3980,8 +3980,8 @@ function parseAgreementDetailsFromSnapshot(agreement, payload) {
   };
 }
 
-function renderMndaTerms(details = {}) {
-  return renderExactMndaTerms(details);
+function renderMndaTerms(details = {}, options = {}) {
+  return renderExactMndaTerms(details, options);
 }
 
 function renderLegacyMndaTerms(details = {}) {
@@ -4102,18 +4102,20 @@ function renderLegacyMndaTerms(details = {}) {
   `;
 }
 
-function renderExactMndaTerms(details = {}) {
+function renderExactMndaTerms(details = {}, { editable = false } = {}) {
   const client = cleanAgreementText(details.clientLegalName) || "Client";
   const effectiveDate = details.agreementDate || todayIsoDate();
   const paragraph = (text) => `<p>${escapeHtml(text)}</p>`;
   const list = (items) => agreementBulletList(items);
+  const editableClient = proposalInlineText(client, "clientLegalName", editable);
+  const editableDate = proposalInlineText(effectiveDate, "agreementDate", editable);
 
   return `
     <div class="proposal-terms-content proposal-mnda-content">
       <h1 class="mnda-document-title">Mutual Confidentiality and Non-<br />Disclosure Agreement</h1>
 
       <h2>Parties</h2>
-      <p class="agreement-intro">This Mutual Confidentiality and Non-Disclosure Agreement (this "Agreement"), effective <strong>${escapeHtml(effectiveDate)}</strong> (the "Effective Date"), is entered into by and between Accessible.org, LLC ("Company"), a Texas LLC with its principal place of business at 770 Broadway Street Ste 104 #1126, San Antonio, Texas 78209, and <strong>${escapeHtml(client)}</strong> ("Client").</p>
+      <p class="agreement-intro">This Mutual Confidentiality and Non-Disclosure Agreement (this "Agreement"), effective <strong>${editableDate}</strong> (the "Effective Date"), is entered into by and between Accessible.org, LLC ("Company"), a Texas LLC with its principal place of business at 770 Broadway Street Ste 104 #1126, San Antonio, Texas 78209, and <strong>${editableClient}</strong> ("Client").</p>
 
       <h2>Purpose</h2>
       ${paragraph("The parties wish to share Confidential Information (as defined below) in connection with accessibility consulting services to be provided by Company to Client, which may include accessibility audit, VPAT, user testing, and related services (the \"Purpose\").")}
@@ -4226,7 +4228,7 @@ function renderExactMndaTerms(details = {}) {
         <p><span>Signature:</span> <strong class="provider-signature" role="img" aria-label="Signature of Kris Rivenburgh">Kris Rivenburgh</strong></p>
         <p><span>Name:</span> Kris Rivenburgh</p>
         <p><span>Title:</span> Founder, Accessible.org</p>
-        <p><span>Date:</span> ${escapeHtml(effectiveDate)}</p>
+        <p><span>Date:</span> ${editableDate}</p>
       </div>
       <div class="mnda-signature-party"><strong>Client</strong></div>
       <div class="mnda-signature-block mnda-client-signature-block">
@@ -6047,6 +6049,17 @@ function attachEvents() {
   });
 
   const signatureDocumentForm = document.getElementById("signatureDocumentForm");
+  const syncInlineProposalField = (inlineField, form = signatureDocumentForm) => {
+    const fieldName = inlineField?.dataset?.proposalInlineEdit;
+    if (!fieldName) return;
+    const value = inlineField.innerText || "";
+    const formField = form?.querySelector(`[name="${fieldName}"]`);
+    if (formField) formField.value = value;
+    state.signatureDraft = { ...state.signatureDraft, [fieldName]: value };
+    document.querySelectorAll(`[data-proposal-inline-edit="${fieldName}"]`).forEach((element) => {
+      if (element !== inlineField && element.innerText !== value) element.innerText = value;
+    });
+  };
   if (signatureDocumentForm) {
     signatureDocumentForm.querySelector("[data-send-proposal-message]")?.addEventListener("click", () => {
       const formData = new FormData(signatureDocumentForm);
@@ -6084,14 +6097,7 @@ function attachEvents() {
     signatureDocumentForm.addEventListener("input", (event) => {
       const inlineField = event.target?.closest?.("[data-proposal-inline-edit]");
       if (inlineField) {
-        const fieldName = inlineField.dataset.proposalInlineEdit;
-        const value = inlineField.innerText || "";
-        const hiddenField = signatureDocumentForm.querySelector(`input[type="hidden"][name="${fieldName}"]`);
-        if (hiddenField) hiddenField.value = value;
-        state.signatureDraft = { ...state.signatureDraft, [fieldName]: value };
-        document.querySelectorAll(`[data-proposal-inline-edit="${fieldName}"]`).forEach((element) => {
-          if (element !== inlineField && element.innerText !== value) element.innerText = value;
-        });
+        syncInlineProposalField(inlineField);
         return;
       }
       signatureDraftFromForm(signatureDocumentForm);
@@ -6237,6 +6243,11 @@ function attachEvents() {
       });
     });
   }
+
+  document.querySelectorAll("[data-proposal-inline-edit]").forEach((inlineField) => {
+    if (signatureDocumentForm?.contains(inlineField)) return;
+    inlineField.addEventListener("input", () => syncInlineProposalField(inlineField));
+  });
 
   const clientForm = document.getElementById("clientForm");
   if (clientForm) {
