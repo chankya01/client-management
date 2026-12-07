@@ -4,6 +4,7 @@ import {
   handleApiError,
   normalizeEmail,
   publicAppOrigin,
+  createStorageSignedUrl,
   supabaseAdminFetch,
   tablePath
 } from "../../_supabaseAdmin.js";
@@ -65,8 +66,18 @@ async function loadSignature(token) {
     )
   ]);
 
+  let documentUrl = null;
+  if (document.mime_type && document.mime_type !== "text/html" && document.bucket_name && document.storage_path) {
+    try {
+      documentUrl = await createStorageSignedUrl(document.bucket_name, document.storage_path, 7200);
+    } catch (error) {
+      console.warn("[Clients] Uploaded signature document URL failed", error);
+    }
+  }
+
   return {
     document,
+    documentUrl,
     recipient,
     recipients: allRecipients || [],
     events: events || [],
@@ -109,6 +120,7 @@ export async function GET(request, { params }) {
 
     return apiJson({
       document: payload.document,
+      document_url: payload.documentUrl,
       agreement: payload.agreement,
       proposalApproved: payload.proposalApproved,
       recipient: {

@@ -1141,6 +1141,38 @@ async function handleApi(req, res, url) {
     return json(res, 200, { ok: true });
   }
 
+  if (path === "/signature-document-upload" && method === "POST") {
+    const body = await readJson(req);
+    const profile = await currentProfile(url);
+    const request = await selectOne("requests", `?select=id,client_id&id=eq.${encode(body.requestId)}&limit=1`);
+    if (!request) return json(res, 404, { error: "Request not found." });
+    if (profile.role === "client" && request.client_id !== profile.client_id) {
+      return json(res, 403, { error: "This request is not linked to the client test profile." });
+    }
+    const extension = String(body.fileName || "").toLowerCase().split(".").pop();
+    if (!["doc", "docx"].includes(extension)) return json(res, 400, { error: "Upload a Microsoft Word document (.doc or .docx)." });
+    if (Number(body.fileSize || 0) > 25 * 1024 * 1024) return json(res, 400, { error: "The Word document must be 25 MB or smaller." });
+
+    const safeFileName = String(body.fileName || "proposal.docx").replace(/[^a-zA-Z0-9._-]/g, "-");
+    const storagePath = `${request.client_id}/${request.id}/signature-documents/${Date.now()}-${safeFileName}`;
+    const fileBuffer = Buffer.from(body.base64 || "", "base64");
+    await supabaseFetch(`/storage/v1/object/request-attachments/${storagePath}`, {
+      method: "POST",
+      headers: {
+        "Content-Type": body.mimeType || "application/octet-stream",
+        "x-upsert": "false"
+      },
+      body: fileBuffer
+    });
+    return json(res, 200, {
+      bucketName: "request-attachments",
+      storagePath,
+      fileName: body.fileName,
+      mimeType: body.mimeType || "application/octet-stream",
+      fileSize: Number(body.fileSize || fileBuffer.length)
+    });
+  }
+
   if (path === "/deliverables" && method === "GET") {
     const requestId = url.searchParams.get("requestId");
     const profile = await currentProfile(url);

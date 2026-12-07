@@ -1727,6 +1727,64 @@ export async function uploadRequestAttachment({ request, profile, file }) {
   if (error) throw error;
 }
 
+export async function uploadSignatureDocumentFile({ request, file }) {
+  if (!request?.id || !request?.client_id || !file) {
+    throw new Error("Choose a Word document before continuing.");
+  }
+
+  const fileName = String(file.name || "proposal.docx");
+  const extension = fileName.toLowerCase().split(".").pop();
+  if (!["doc", "docx"].includes(extension)) {
+    throw new Error("Upload a Microsoft Word document (.doc or .docx).");
+  }
+  if (file.size > 25 * 1024 * 1024) {
+    throw new Error("The Word document must be 25 MB or smaller.");
+  }
+
+  if (useDemo()) {
+    return {
+      bucketName: "demo",
+      storagePath: "",
+      fileName,
+      mimeType: file.type || "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+      fileSize: file.size,
+      previewUrl: URL.createObjectURL(file)
+    };
+  }
+
+  if (useLocalAdminProxy()) {
+    return localApi("/signature-document-upload", {
+      method: "POST",
+      body: JSON.stringify({
+        requestId: request.id,
+        clientId: request.client_id,
+        fileName,
+        mimeType: file.type || "application/octet-stream",
+        fileSize: file.size,
+        base64: await fileToBase64(file)
+      })
+    });
+  }
+
+  const safeFileName = fileName.replace(/[^a-zA-Z0-9._-]/g, "-");
+  const storagePath = `${request.client_id}/${request.id}/signature-documents/${Date.now()}-${safeFileName}`;
+  const upload = await supabase.storage
+    .from("request-attachments")
+    .upload(storagePath, file, {
+      cacheControl: "3600",
+      upsert: false
+    });
+
+  if (upload.error) throw upload.error;
+  return {
+    bucketName: "request-attachments",
+    storagePath,
+    fileName,
+    mimeType: file.type || "application/octet-stream",
+    fileSize: file.size
+  };
+}
+
 export async function loadSignatureDocuments() {
   if (useLocalAdminProxy()) return localApi("/signature-documents");
   if (useDemo()) return demoSignatureDocuments;
@@ -1739,6 +1797,7 @@ export async function createSignatureDocument({
   recipients = [],
   title,
   agreementText,
+  uploadedFile = null,
   requiresSignature = true
 }) {
   if (useDemo()) {
@@ -1748,9 +1807,10 @@ export async function createSignatureDocument({
       uploaded_by: profile.id,
       title: title || "Service Agreement",
       status: "sent",
-      file_name: `${(title || "Service Agreement").replace(/[^a-zA-Z0-9._-]/g, "-")}.html`,
-      mime_type: "text/html",
-      file_size: 0,
+      file_name: uploadedFile?.fileName || `${(title || "Service Agreement").replace(/[^a-zA-Z0-9._-]/g, "-")}.html`,
+      mime_type: uploadedFile?.mimeType || "text/html",
+      file_size: uploadedFile?.fileSize || 0,
+      document_url: uploadedFile?.previewUrl || null,
       sent_at: new Date().toISOString(),
       created_at: new Date().toISOString(),
       agreement: { title, agreementText },
@@ -1773,11 +1833,13 @@ export async function createSignatureDocument({
       const parsedAgreement = JSON.parse(String(agreementText || ""));
       demoDocumentKind = parsedAgreement?.documentKind === "mnda" || parsedAgreement?.kind === "accessible_mnda_v1"
         ? "mnda"
-        : "proposal";
+        : parsedAgreement?.documentKind === "uploaded" || parsedAgreement?.kind === "uploaded_document_v1"
+          ? "uploaded"
+          : "proposal";
     } catch {
       demoDocumentKind = "proposal";
     }
-    const demoDocumentLabel = demoDocumentKind === "mnda" ? "MNDA" : "Proposal";
+    const demoDocumentLabel = demoDocumentKind === "mnda" ? "MNDA" : demoDocumentKind === "uploaded" ? "Uploaded proposal" : "Proposal";
     demoSignatureDocuments.unshift(document);
     demoMessages.push({
       id: crypto.randomUUID(),
@@ -1797,6 +1859,14 @@ export async function createSignatureDocument({
       requestId: request.id,
       title,
       agreementText,
+      ...(uploadedFile ? {
+        documentKind: "uploaded",
+        bucketName: uploadedFile.bucketName,
+        storagePath: uploadedFile.storagePath,
+        fileName: uploadedFile.fileName,
+        mimeType: uploadedFile.mimeType,
+        fileSize: uploadedFile.fileSize
+      } : {}),
       recipients,
       requiresSignature
     })

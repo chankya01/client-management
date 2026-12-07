@@ -249,11 +249,17 @@ export async function POST(request) {
       const parsedAgreement = JSON.parse(agreement.agreementText);
       documentKind = parsedAgreement?.documentKind === "mnda" || parsedAgreement?.kind === "accessible_mnda_v1"
         ? "mnda"
-        : "proposal";
+        : parsedAgreement?.documentKind === "uploaded" || parsedAgreement?.kind === "uploaded_document_v1"
+          ? "uploaded"
+          : "proposal";
     } catch {
       documentKind = "proposal";
     }
-    const documentLabel = documentKind === "mnda" ? "MNDA" : "Proposal";
+    const documentLabel = documentKind === "mnda" ? "MNDA" : documentKind === "uploaded" ? "Uploaded proposal" : "Proposal";
+    const uploadedDocument = documentKind === "uploaded";
+    if (uploadedDocument && (!body.bucketName || !body.storagePath || !body.fileName)) {
+      return apiJson({ error: "Upload the Word proposal before sending it for signature." }, 400);
+    }
 
     const createdDocuments = await supabaseAdminFetch(tablePath("signature_documents"), {
       method: "POST",
@@ -263,11 +269,11 @@ export async function POST(request) {
         uploaded_by: profile.id,
         title: agreement.title,
         status: "sent",
-        bucket_name: body.bucketName || "request-attachments",
-        storage_path: `agreements/${requestId}/${Date.now()}-${agreementFileName(agreement.title)}`,
-        file_name: agreementFileName(agreement.title),
-        mime_type: "text/html",
-        file_size: JSON.stringify(agreement).length,
+        bucket_name: uploadedDocument ? body.bucketName : "request-attachments",
+        storage_path: uploadedDocument ? body.storagePath : `agreements/${requestId}/${Date.now()}-${agreementFileName(agreement.title)}`,
+        file_name: uploadedDocument ? String(body.fileName) : agreementFileName(agreement.title),
+        mime_type: uploadedDocument ? String(body.mimeType || "application/octet-stream") : "text/html",
+        file_size: uploadedDocument ? Number(body.fileSize || 0) : JSON.stringify(agreement).length,
         sent_at: new Date().toISOString()
       })
     });
@@ -335,8 +341,8 @@ export async function POST(request) {
 
     const emailResults = await Promise.all((recipientRows || []).map(async (recipient) => {
       const signingUrl = `${origin}/sign/${recipient.signing_token}`;
-      const documentArticle = documentKind === "mnda" ? "an MNDA" : "a proposal";
-      const documentNoun = documentKind === "mnda" ? "MNDA" : "proposal";
+      const documentArticle = documentKind === "mnda" ? "an MNDA" : documentKind === "uploaded" ? "an uploaded proposal" : "a proposal";
+      const documentNoun = documentKind === "mnda" ? "MNDA" : documentKind === "uploaded" ? "uploaded proposal" : "proposal";
       const emailText = `Hi ${recipient.name || "there"},\n\n${documentArticle} is ready for your review: ${document.title || (documentKind === "mnda" ? "Mutual Confidentiality and Non-Disclosure Agreement" : "Accessibility Services Proposal")}.\n\nOpen the ${documentNoun} here:\n${signingUrl}\n\nYou can reply to this email to continue the same conversation.`;
       const protonResult = requestRow
         ? await sendProtonOutbound({
