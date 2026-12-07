@@ -4743,8 +4743,11 @@ function renderPublicSignature() {
   const recipientName = payload.recipient?.name || payload.recipient?.email || "recipient";
   const agreementTitle = agreement.title || payload.document?.title || "Proposal";
   const agreementDetails = parseAgreementDetailsFromSnapshot(agreement, payload);
-  const standaloneMnda = signatureDocumentKind(agreementDetails) === "mnda";
-  if (["uploaded", "uploaded-mnda"].includes(signatureDocumentKind(agreementDetails))) {
+  const documentKind = signatureDocumentKind(agreementDetails);
+  const standaloneMnda = documentKind === "mnda";
+  const uploadedProposal = documentKind === "uploaded";
+  const uploadedMnda = documentKind === "uploaded-mnda";
+  if (uploadedMnda) {
     renderPublicUploadedProposal(payload, agreementDetails, {
       alreadySigned,
       canSign,
@@ -4760,6 +4763,11 @@ function renderPublicSignature() {
   const signedAt = payload.recipient?.signed_at
     || [...(payload.events || [])].reverse().find((event) => event.event_type === "signed")?.created_at
     || "";
+  const uploadedProposalFileName = agreementDetails.uploadedFileName
+    || payload.document?.file_name
+    || payload.document?.title
+    || "Uploaded proposal.docx";
+  const uploadedProposalDocumentUrl = payload.document_url || agreementDetails.uploadedFileUrl || "";
   const proposalPages = standaloneMnda
     ? ["mnda"]
     : ["services", "training", "about", "terms"];
@@ -5035,8 +5043,19 @@ function renderPublicSignature() {
         ` : ""}
 
         ${standaloneMnda ? "" : `<section class="${proposalSectionClass("terms")} proposal-terms-section" id="terms">
-          <h2>Accessibility Services Agreement</h2>
-          ${renderAgreementTerms(agreementDetails)}
+          <h2>${uploadedProposal ? escapeHtml(agreementTitle) : "Accessibility Services Agreement"}</h2>
+          ${uploadedProposal ? `
+            <div class="uploaded-proposal-viewer">
+              <div class="uploaded-proposal-preview-card">
+                <span class="uploaded-proposal-icon" aria-hidden="true">DOCX</span>
+                <div>
+                  <h3>${escapeHtml(agreementTitle || uploadedProposalFileName)}</h3>
+                  <p>This is the original proposal file provided by Accessible.org. Its wording and formatting are unchanged.</p>
+                  ${uploadedProposalDocumentUrl ? `<a class="primary" href="${escapeHtml(uploadedProposalDocumentUrl)}" target="_blank" rel="noopener noreferrer">Preview Word proposal</a><a class="secondary" href="${escapeHtml(uploadedProposalDocumentUrl)}" download="${escapeHtml(uploadedProposalFileName)}" target="_blank" rel="noopener noreferrer">Download Word proposal</a>` : `<p class="helper">The Word file is temporarily unavailable. Contact the sender for a new link.</p>`}
+                </div>
+              </div>
+            </div>
+          ` : renderAgreementTerms(agreementDetails)}
           ${renderPublicSignaturePanel({ alreadySigned, canSign, payload, recipientName, signedDetails, signedAt })}
         </section>`}
       </div>
