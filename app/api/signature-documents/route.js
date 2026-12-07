@@ -346,13 +346,16 @@ export async function POST(request) {
 
     const emailResults = await Promise.all((recipientRows || []).map(async (recipient) => {
       const signingUrl = `${origin}/sign/${recipient.signing_token}`;
-      const documentArticle = ["mnda", "uploaded-mnda"].includes(documentKind)
-        ? (documentKind === "uploaded-mnda" ? "an uploaded MNDA" : "an MNDA")
-        : documentKind === "uploaded" ? "an uploaded proposal" : "a proposal";
-      const documentNoun = ["mnda", "uploaded-mnda"].includes(documentKind)
-        ? (documentKind === "uploaded-mnda" ? "uploaded MNDA" : "MNDA")
-        : documentKind === "uploaded" ? "uploaded proposal" : "proposal";
-      const emailText = `Hi ${recipient.name || "there"},\n\n${documentArticle} is ready for your review: ${document.title || (["mnda", "uploaded-mnda"].includes(documentKind) ? "Mutual Confidentiality and Non-Disclosure Agreement" : "Accessibility Services Proposal")}.\n\nOpen the ${documentNoun} here:\n${signingUrl}\n\nYou can reply to this email to continue the same conversation.`;
+      const isMnda = ["mnda", "uploaded-mnda"].includes(documentKind);
+      const documentTitle = String(document.title || (isMnda ? "Mutual Confidentiality and Non-Disclosure Agreement" : "Accessibility Services Proposal"))
+        .replace(/\.(?:docx?|html)$/i, "");
+      const opening = isMnda ? "An MNDA is ready for your review" : "A proposal is ready for your review";
+      const documentNoun = documentKind === "uploaded-mnda"
+        ? "uploaded MNDA"
+        : documentKind === "uploaded"
+          ? "uploaded proposal"
+          : isMnda ? "MNDA" : "proposal";
+      const emailText = `Hi ${recipient.name || "there"},\n\n${opening}: ${documentTitle}.\n\nOpen the ${documentNoun} here:\n${signingUrl}\n\nYou can reply to this email to continue the same conversation.\n\nThanks.\n\nClient Support, Accessible.org, LLC`;
       const protonResult = requestRow
         ? await sendProtonOutbound({
           requestRow,
@@ -368,9 +371,11 @@ export async function POST(request) {
         ...(await sendSignatureRequestEmail({
           email: recipient.email,
           name: recipient.name,
-          documentTitle: requestRow?.title || document.title,
+          documentTitle,
           signingUrl,
-          requiresSignature: requiresSignature && recipient.role === "signer"
+          requiresSignature: requiresSignature && recipient.role === "signer",
+          opening,
+          documentNoun
         })),
         transport: "resend-fallback"
       };

@@ -3369,6 +3369,23 @@ a {
   font-size: 0.9rem;
 }
 
+.uploaded-document-fields {
+  background: #f8fafc;
+  border: 1px solid #dfe6ef;
+  border-radius: 12px;
+  margin: 18px 0 0;
+  padding: 16px 18px;
+}
+
+.uploaded-document-fields .helper {
+  margin: 6px 0 0;
+}
+
+.uploaded-document-title-field {
+  margin: 18px 0 0;
+  max-width: 720px;
+}
+
 .uploaded-proposal-preview {
   align-items: center;
   display: flex;

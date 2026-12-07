@@ -421,7 +421,7 @@ export async function sendRequestAccessEmail({ email, name, requestLabel }) {
   return { sent: true, id: payload?.id || null };
 }
 
-export async function sendSignatureRequestEmail({ email, name, documentTitle, signingUrl, requiresSignature = true }) {
+export async function sendSignatureRequestEmail({ email, name, documentTitle, signingUrl, requiresSignature = true, opening = "A proposal is ready for your review", documentNoun = "proposal" }) {
   const normalizedEmail = normalizeEmail(email);
   if (!normalizedEmail) return { sent: false, reason: "No email address was provided." };
   if (isSuppressedEmail(normalizedEmail)) {
@@ -439,7 +439,7 @@ export async function sendSignatureRequestEmail({ email, name, documentTitle, si
   }
 
   const greeting = name ? `Hi ${name},` : "Hi,";
-  const text = `${greeting}\n\nA proposal is ready for your review: ${documentTitle || "Document"}.\n\nOpen the proposal here:\n${signingUrl}\n\nYou can reply to this email to continue the same conversation.`;
+  const text = `${greeting}\n\n${opening}: ${documentTitle || "Document"}.\n\nOpen the ${documentNoun} here:\n${signingUrl}\n\nYou can reply to this email to continue the same conversation.\n\nThanks.\n\nClient Support, Accessible.org, LLC`;
   const response = await fetch("https://api.resend.com/emails", {
     method: "POST",
     headers: {
