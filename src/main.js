@@ -2859,9 +2859,6 @@ function proposalViewerModal() {
   const uploadedFileUrl = isDraft
     ? details.uploadedFileUrl || ""
     : proposalDocument?.document_url || "";
-  const uploadedOfficeViewerUrl = uploadedFileUrl && !uploadedFileUrl.startsWith("blob:")
-    ? officeDocumentViewerUrl(uploadedFileUrl)
-    : "";
 
   return `
     <div class="proposal-viewer-backdrop" data-proposal-viewer-backdrop>
@@ -2884,15 +2881,7 @@ function proposalViewerModal() {
         <div class="proposal-viewer-document" data-proposal-viewer-document>
           ${uploadedDocument
             ? `<div class="uploaded-proposal-viewer">
-                ${uploadedOfficeViewerUrl
-                  ? `<iframe class="uploaded-proposal-document-frame" title="${escapeHtml(title)}" src="${escapeHtml(uploadedOfficeViewerUrl)}" loading="lazy"></iframe>`
-                  : `<div class="uploaded-proposal-preview-card">
-                      <span class="uploaded-proposal-icon" aria-hidden="true">DOCX</span>
-                      <div>
-                        <h3>${escapeHtml(title)}</h3>
-                        <p>The full Word preview becomes available after the document is saved. You can still download this original file without changing its content.</p>
-                      </div>
-                    </div>`}
+                ${uploadedFileUrl ? uploadedWordPreviewMarkup(uploadedFileUrl, title) : `<p class="helper">The Word file is not available for preview yet.</p>`}
                 ${uploadedFileUrl ? `<p class="uploaded-proposal-download"><a class="secondary" href="${escapeHtml(uploadedFileUrl)}" download="${escapeHtml(details.uploadedFileName || title)}" target="_blank" rel="noopener noreferrer">Download Word ${uploadedDocumentLabel}</a></p>` : `<p class="helper">The Word file is not available for download yet.</p>`}
               </div>`
             : standaloneMnda
@@ -4671,13 +4660,63 @@ function officeDocumentViewerUrl(documentUrl) {
     : "";
 }
 
+function uploadedWordPreviewMarkup(documentUrl, title = "Uploaded Word document") {
+  return `<div class="uploaded-word-preview" data-uploaded-word-preview="${escapeHtml(documentUrl)}" data-uploaded-word-title="${escapeHtml(title)}"><p class="helper">Loading document preview…</p></div>`;
+}
+
+let uploadedWordPreviewLibraryPromise = null;
+
+function loadUploadedWordPreviewLibrary() {
+  if (window.docx?.renderAsync) return Promise.resolve(window.docx);
+  if (uploadedWordPreviewLibraryPromise) return uploadedWordPreviewLibraryPromise;
+  uploadedWordPreviewLibraryPromise = new Promise((resolve, reject) => {
+    const script = document.createElement("script");
+    script.src = "https://unpkg.com/docx-preview@0.3.3/dist/docx-preview.min.js";
+    script.async = true;
+    script.onload = () => window.docx?.renderAsync ? resolve(window.docx) : reject(new Error("Word preview library unavailable."));
+    script.onerror = () => reject(new Error("Word preview library could not be loaded."));
+    document.head.appendChild(script);
+  });
+  return uploadedWordPreviewLibraryPromise;
+}
+
+async function renderUploadedWordPreview(container) {
+  const documentUrl = container.dataset.uploadedWordPreview;
+  const title = container.dataset.uploadedWordTitle || "Uploaded Word document";
+  if (!documentUrl || container.dataset.uploadedWordPreviewLoaded === "true") return;
+  container.dataset.uploadedWordPreviewLoaded = "true";
+  try {
+    const response = await fetch(documentUrl, { cache: "no-store" });
+    if (!response.ok) throw new Error(`Word document request failed: ${response.status}`);
+    const documentBuffer = await response.arrayBuffer();
+    const docx = await loadUploadedWordPreviewLibrary();
+    container.replaceChildren();
+    await docx.renderAsync(documentBuffer, container, null, {
+      breakPages: true,
+      renderHeaders: true,
+      renderFooters: true,
+      renderFootnotes: true
+    });
+  } catch (error) {
+    const viewerUrl = officeDocumentViewerUrl(documentUrl);
+    container.innerHTML = viewerUrl
+      ? `<iframe class="uploaded-proposal-document-frame" title="${escapeHtml(title)}" src="${escapeHtml(viewerUrl)}"></iframe><p class="helper">The document preview is shown in the Word viewer.</p>`
+      : `<p class="helper">The document could not be previewed here. Download the original Word file to view it.</p>`;
+  }
+}
+
+function attachUploadedWordPreviews() {
+  document.querySelectorAll("[data-uploaded-word-preview]").forEach((container) => {
+    renderUploadedWordPreview(container);
+  });
+}
+
 function renderPublicUploadedProposal(payload, agreementDetails, { alreadySigned, canSign, recipientName, signedDetails, signedAt }) {
   const uploadedMnda = signatureDocumentKind(agreementDetails) === "uploaded-mnda";
   const documentLabel = uploadedMnda ? "MNDA" : "proposal";
   const fileName = agreementDetails.uploadedFileName || payload.document?.file_name || payload.document?.title || `Uploaded ${documentLabel}.docx`;
   const documentUrl = payload.document_url || agreementDetails.uploadedFileUrl || "";
   const title = agreementDetails.title || payload.document?.title || fileName;
-  const officeViewerUrl = officeDocumentViewerUrl(documentUrl);
   root.innerHTML = `
     <main class="proposal-site uploaded-proposal-site">
       <aside class="proposal-sidebar">
@@ -4690,7 +4729,7 @@ function renderPublicUploadedProposal(payload, agreementDetails, { alreadySigned
         <section class="proposal-section uploaded-proposal-section" id="uploaded-document">
           <h1>${escapeHtml(title)}</h1>
           <div class="uploaded-proposal-viewer">
-            ${officeViewerUrl ? `<iframe class="uploaded-proposal-document-frame" title="${escapeHtml(title)}" src="${escapeHtml(officeViewerUrl)}" loading="lazy"></iframe>` : `<p class="helper">The Word file is temporarily unavailable. Contact the sender for a new link.</p>`}
+            ${documentUrl ? uploadedWordPreviewMarkup(documentUrl, title) : `<p class="helper">The Word file is temporarily unavailable. Contact the sender for a new link.</p>`}
             ${documentUrl ? `<p class="uploaded-proposal-download"><a class="secondary" href="${escapeHtml(documentUrl)}" download="${escapeHtml(fileName)}" target="_blank" rel="noopener noreferrer">Download Word ${documentLabel}</a></p>` : ""}
           </div>
           ${renderPublicSignaturePanel({ alreadySigned, canSign, payload, recipientName, signedDetails, signedAt })}
@@ -4700,6 +4739,7 @@ function renderPublicUploadedProposal(payload, agreementDetails, { alreadySigned
     </main>
   `;
   attachPublicSignatureEvents();
+  attachUploadedWordPreviews();
 }
 
 function renderPublicSignature() {
@@ -5054,7 +5094,7 @@ function renderPublicSignature() {
           <h2>${uploadedProposal ? escapeHtml(agreementTitle) : "Accessibility Services Agreement"}</h2>
           ${uploadedProposal ? `
             <div class="uploaded-proposal-viewer">
-              ${uploadedProposalDocumentUrl ? `<iframe class="uploaded-proposal-document-frame" title="${escapeHtml(agreementTitle || uploadedProposalFileName)}" src="${escapeHtml(officeDocumentViewerUrl(uploadedProposalDocumentUrl))}" loading="lazy"></iframe>` : `<p class="helper">The Word file is temporarily unavailable. Contact the sender for a new link.</p>`}
+              ${uploadedProposalDocumentUrl ? uploadedWordPreviewMarkup(uploadedProposalDocumentUrl, agreementTitle || uploadedProposalFileName) : `<p class="helper">The Word file is temporarily unavailable. Contact the sender for a new link.</p>`}
               ${uploadedProposalDocumentUrl ? `<p class="uploaded-proposal-download"><a class="secondary" href="${escapeHtml(uploadedProposalDocumentUrl)}" download="${escapeHtml(uploadedProposalFileName)}" target="_blank" rel="noopener noreferrer">Download Word proposal</a></p>` : ""}
             </div>
           ` : renderAgreementTerms(agreementDetails)}
@@ -5065,6 +5105,7 @@ function renderPublicSignature() {
     </main>
   `;
   attachPublicSignatureEvents();
+  attachUploadedWordPreviews();
 }
 
 function escapeHtml(value) {
@@ -5600,6 +5641,8 @@ function attachPublicSignatureEvents() {
 }
 
 function attachEvents() {
+  attachUploadedWordPreviews();
+
   document.querySelectorAll("[data-action='logout']").forEach((button) => {
     button.addEventListener("click", handleLogout);
   });

@@ -3466,6 +3466,27 @@ a {
   margin: 14px 0 0;
 }
 
+.uploaded-word-preview {
+  background: #eef1f5;
+  border: 1px solid #dfe6ef;
+  border-radius: 12px;
+  min-height: 720px;
+  overflow: auto;
+  padding: 24px;
+}
+
+.uploaded-word-preview .docx-wrapper {
+  background: transparent;
+  padding: 0;
+}
+
+.uploaded-word-preview .docx {
+  background: #fff;
+  box-shadow: 0 2px 12px rgba(23, 27, 34, 0.12);
+  margin: 0 auto 24px;
+  max-width: 100%;
+}
+
 .proposal-builder-preview-document {
   background: #fff;
   border: 1px solid #dfe6ef;
