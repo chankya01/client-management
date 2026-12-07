@@ -3453,6 +3453,30 @@ a {
   max-width: 860px;
 }
 
+.agreement-print-site {
+  display: block;
+  min-height: 0;
+  width: auto;
+  background: #fff;
+}
+
+.agreement-print-document {
+  box-sizing: border-box;
+  max-width: 960px;
+  margin: 0 auto;
+  padding: 24px 0;
+}
+
+.agreement-print-document .proposal-terms-content {
+  max-width: none;
+  margin: 0;
+}
+
+.agreement-print-document .proposal-inline-editable {
+  background: transparent;
+  box-shadow: none;
+}
+
 .proposal-builder-preview-document {
   overflow-wrap: anywhere;
 }

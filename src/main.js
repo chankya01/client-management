@@ -752,6 +752,64 @@ function downloadFromUrl(url, fileName = "download") {
   link.remove();
 }
 
+function printAgreementDocument(details = {}, title = "Accessibility Services Agreement") {
+  const printWindow = window.open("", "_blank");
+  if (!printWindow) {
+    showToast("Allow pop-ups to print or download this document.");
+    return;
+  }
+
+  const documentMarkup = signatureDocumentKind(details) === "mnda"
+    ? renderMndaTerms(details)
+    : renderAgreementTerms(details);
+  const stylesheetLinks = [...document.querySelectorAll('link[rel="stylesheet"]')]
+    .map((link) => `<link rel="stylesheet" href="${escapeHtml(link.href)}" />`)
+    .join("");
+
+  printWindow.opener = null;
+  printWindow.document.open();
+  printWindow.document.write(`<!doctype html>
+    <html lang="en">
+      <head>
+        <meta charset="utf-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1" />
+        <title>${escapeHtml(title)}</title>
+        ${stylesheetLinks}
+        <style>
+          @page { size: auto; margin: 0.55in; }
+          html, body { background: #fff; margin: 0; }
+          .agreement-print-site { display: block; min-height: 0; width: auto; background: #fff; }
+          .agreement-print-document { box-sizing: border-box; max-width: 960px; margin: 0 auto; padding: 24px 0; }
+          .agreement-print-document .proposal-terms-content { max-width: none; margin: 0; }
+          .agreement-print-document .proposal-inline-editable { background: transparent; box-shadow: none; }
+          @media print {
+            .agreement-print-document { max-width: none; padding: 0; }
+          }
+        </style>
+      </head>
+      <body>
+        <main class="agreement-print-site">
+          <article class="proposal-document agreement-print-document">
+            <section class="proposal-section proposal-terms-section">
+              ${documentMarkup}
+            </section>
+          </article>
+        </main>
+      </body>
+    </html>`);
+  printWindow.document.close();
+
+  let printed = false;
+  const triggerPrint = () => {
+    if (printed || printWindow.closed) return;
+    printed = true;
+    printWindow.focus();
+    printWindow.print();
+  };
+  printWindow.addEventListener("load", () => window.setTimeout(triggerPrint, 250), { once: true });
+  window.setTimeout(triggerPrint, 1200);
+}
+
 function messageDraftValue(requestId) {
   return escapeHtml(state.messageDrafts[requestId] || "");
 }
@@ -2800,6 +2858,7 @@ function proposalViewerModal() {
           <div class="proposal-viewer-actions">
             ${proposalDocument && !proposalIsSigned ? `<button class="secondary signature-document-link" type="button" data-edit-proposal="${escapeHtml(proposalDocument.id)}">Edit and resend</button>` : ""}
             ${proposalUrl ? `<a class="secondary signature-document-link" href="${escapeHtml(proposalUrl)}" target="_blank" rel="noopener noreferrer">${proposalIsSigned ? "Open signed agreement" : "Open client view"}</a>` : ""}
+            <button class="secondary signature-document-link" type="button" data-print-agreement="${isDraft ? "draft" : escapeHtml(documentId)}">Print / Download PDF</button>
             <button class="proposal-viewer-close" type="button" aria-label="Close proposal preview" data-close-proposal-view>×</button>
           </div>
         </header>
@@ -3444,6 +3503,7 @@ function proposalBuilderPreview(request) {
           <div class="proposal-builder-preview-actions">
             <span class="status-pill success">Ready to send</span>
             <button class="secondary" type="button" data-open-proposal-view="draft">View MNDA</button>
+            <button class="secondary" type="button" data-print-agreement="draft">Print / Download PDF</button>
           </div>
         </div>
         <div class="proposal-builder-preview-document" data-proposal-preview-document>
@@ -3465,6 +3525,7 @@ function proposalBuilderPreview(request) {
         <div class="proposal-builder-preview-actions">
           <span class="status-pill success">Ready to send</span>
           <button class="secondary" type="button" data-open-proposal-view="draft">View proposal</button>
+          <button class="secondary" type="button" data-print-agreement="draft">Print / Download PDF</button>
         </div>
       </div>
       <div class="proposal-builder-preview-document" data-proposal-preview-document>
@@ -5552,6 +5613,25 @@ function attachEvents() {
       const value = button.dataset.openProposalView;
       state.proposalViewer = value === "draft" ? "draft" : { documentId: value };
       render();
+    });
+  });
+
+  document.querySelectorAll("[data-print-agreement]").forEach((button) => {
+    button.addEventListener("click", () => {
+      const value = button.dataset.printAgreement;
+      const isDraft = value === "draft";
+      const proposalDocument = isDraft
+        ? null
+        : state.signatureDocuments.find((document) => document.id === value);
+      if (!isDraft && !proposalDocument) return;
+
+      const details = isDraft
+        ? state.signatureDraft || {}
+        : parseAgreementDetailsFromSnapshot(proposalDocument.agreement || {}, { document: proposalDocument });
+      const title = isDraft
+        ? (signatureDocumentKind(details) === "mnda" ? "Mutual Confidentiality and Non-Disclosure Agreement" : "Accessibility Services Agreement")
+        : (proposalDocument.title || "Accessibility Services Agreement");
+      printAgreementDocument(details, title);
     });
   });
 
