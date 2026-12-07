@@ -4660,8 +4660,8 @@ function officeDocumentViewerUrl(documentUrl) {
     : "";
 }
 
-function uploadedWordPreviewMarkup(documentUrl, title = "Uploaded Word document") {
-  return `<div class="uploaded-word-preview" data-uploaded-word-preview="${escapeHtml(documentUrl)}" data-uploaded-word-title="${escapeHtml(title)}"><p class="helper">Loading document preview…</p></div>`;
+function uploadedWordPreviewMarkup(documentUrl, title = "Uploaded Word document", fallbackUrl = documentUrl) {
+  return `<div class="uploaded-word-preview" data-uploaded-word-preview="${escapeHtml(documentUrl)}" data-uploaded-word-fallback="${escapeHtml(fallbackUrl || documentUrl)}" data-uploaded-word-title="${escapeHtml(title)}"><p class="helper">Loading document preview…</p></div>`;
 }
 
 let uploadedWordPreviewLibraryPromise = null;
@@ -4682,6 +4682,7 @@ function loadUploadedWordPreviewLibrary() {
 
 async function renderUploadedWordPreview(container) {
   const documentUrl = container.dataset.uploadedWordPreview;
+  const fallbackUrl = container.dataset.uploadedWordFallback || documentUrl;
   const title = container.dataset.uploadedWordTitle || "Uploaded Word document";
   if (!documentUrl || container.dataset.uploadedWordPreviewLoaded === "true") return;
   container.dataset.uploadedWordPreviewLoaded = "true";
@@ -4698,7 +4699,7 @@ async function renderUploadedWordPreview(container) {
       renderFootnotes: true
     });
   } catch (error) {
-    const viewerUrl = officeDocumentViewerUrl(documentUrl);
+    const viewerUrl = officeDocumentViewerUrl(fallbackUrl);
     container.innerHTML = viewerUrl
       ? `<iframe class="uploaded-proposal-document-frame" title="${escapeHtml(title)}" src="${escapeHtml(viewerUrl)}"></iframe><p class="helper">The document preview is shown in the Word viewer.</p>`
       : `<p class="helper">The document could not be previewed here. Download the original Word file to view it.</p>`;
@@ -4716,6 +4717,7 @@ function renderPublicUploadedProposal(payload, agreementDetails, { alreadySigned
   const documentLabel = uploadedMnda ? "MNDA" : "proposal";
   const fileName = agreementDetails.uploadedFileName || payload.document?.file_name || payload.document?.title || `Uploaded ${documentLabel}.docx`;
   const documentUrl = payload.document_url || agreementDetails.uploadedFileUrl || "";
+  const previewUrl = payload.document_preview_url || documentUrl;
   const title = agreementDetails.title || payload.document?.title || fileName;
   root.innerHTML = `
     <main class="proposal-site uploaded-proposal-site">
@@ -4729,7 +4731,7 @@ function renderPublicUploadedProposal(payload, agreementDetails, { alreadySigned
         <section class="proposal-section uploaded-proposal-section" id="uploaded-document">
           <h1>${escapeHtml(title)}</h1>
           <div class="uploaded-proposal-viewer">
-            ${documentUrl ? uploadedWordPreviewMarkup(documentUrl, title) : `<p class="helper">The Word file is temporarily unavailable. Contact the sender for a new link.</p>`}
+            ${documentUrl ? uploadedWordPreviewMarkup(previewUrl, title, documentUrl) : `<p class="helper">The Word file is temporarily unavailable. Contact the sender for a new link.</p>`}
             ${documentUrl ? `<p class="uploaded-proposal-download"><a class="secondary" href="${escapeHtml(documentUrl)}" download="${escapeHtml(fileName)}" target="_blank" rel="noopener noreferrer">Download Word ${documentLabel}</a></p>` : ""}
           </div>
           ${renderPublicSignaturePanel({ alreadySigned, canSign, payload, recipientName, signedDetails, signedAt })}
@@ -4816,6 +4818,7 @@ function renderPublicSignature() {
     || payload.document?.title
     || "Uploaded proposal.docx";
   const uploadedProposalDocumentUrl = payload.document_url || agreementDetails.uploadedFileUrl || "";
+  const uploadedProposalPreviewUrl = payload.document_preview_url || uploadedProposalDocumentUrl;
   const proposalPages = standaloneMnda
     ? ["mnda"]
     : ["services", "training", "about", "terms"];
@@ -5094,7 +5097,7 @@ function renderPublicSignature() {
           <h2>${uploadedProposal ? escapeHtml(agreementTitle) : "Accessibility Services Agreement"}</h2>
           ${uploadedProposal ? `
             <div class="uploaded-proposal-viewer">
-              ${uploadedProposalDocumentUrl ? uploadedWordPreviewMarkup(uploadedProposalDocumentUrl, agreementTitle || uploadedProposalFileName) : `<p class="helper">The Word file is temporarily unavailable. Contact the sender for a new link.</p>`}
+              ${uploadedProposalDocumentUrl ? uploadedWordPreviewMarkup(uploadedProposalPreviewUrl, agreementTitle || uploadedProposalFileName, uploadedProposalDocumentUrl) : `<p class="helper">The Word file is temporarily unavailable. Contact the sender for a new link.</p>`}
               ${uploadedProposalDocumentUrl ? `<p class="uploaded-proposal-download"><a class="secondary" href="${escapeHtml(uploadedProposalDocumentUrl)}" download="${escapeHtml(uploadedProposalFileName)}" target="_blank" rel="noopener noreferrer">Download Word proposal</a></p>` : ""}
             </div>
           ` : renderAgreementTerms(agreementDetails)}

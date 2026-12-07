@@ -91,6 +91,39 @@ export async function GET(request, { params }) {
     const payload = await loadSignature(params.token);
     await requireMatchingPortalSessionIfNeeded(request, payload.recipient);
 
+    // Serve uploaded Word documents through the same origin as the signing
+    // page. Direct Supabase storage URLs can reject browser fetches because
+    // of CORS, which makes the client view fall back to the Office iframe.
+    // The opaque signing token already authorizes this request.
+    if (new URL(request.url).searchParams.get("file") === "1") {
+      if (!payload.document.bucket_name || !payload.document.storage_path || payload.document.mime_type === "text/html") {
+        return apiJson({ error: "This signing document does not have an uploaded file." }, 404);
+      }
+
+      const documentUrl = await createStorageSignedUrl(
+        payload.document.bucket_name,
+        payload.document.storage_path,
+        7200
+      );
+      const documentResponse = await fetch(documentUrl, { cache: "no-store" });
+      if (!documentResponse.ok) {
+        return apiJson({ error: "The uploaded signing document could not be loaded." }, 502);
+      }
+
+      const body = await documentResponse.arrayBuffer();
+      const fileName = String(payload.document.file_name || "signed-document.docx")
+        .replace(/[\r\n\\"]/g, "_");
+      return new Response(body, {
+        status: 200,
+        headers: {
+          "Content-Type": payload.document.mime_type || "application/octet-stream",
+          "Content-Length": String(body.byteLength),
+          "Content-Disposition": `inline; filename="${fileName}"`,
+          "Cache-Control": "private, no-store"
+        }
+      });
+    }
+
     if (payload.recipient.status === "sent") {
       const now = new Date().toISOString();
       await supabaseAdminFetch(tablePath("signature_recipients", `?id=eq.${encodeValue(payload.recipient.id)}`), {
@@ -121,6 +154,7 @@ export async function GET(request, { params }) {
     return apiJson({
       document: payload.document,
       document_url: payload.documentUrl,
+      document_preview_url: `${publicAppOrigin(request)}/api/signatures/${encodeURIComponent(params.token)}?file=1`,
       agreement: payload.agreement,
       proposalApproved: payload.proposalApproved,
       recipient: {
