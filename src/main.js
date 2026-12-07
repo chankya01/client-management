@@ -3155,6 +3155,7 @@ function parseAgreementNotes(notes, request) {
   let currentPhase = "";
   let currentEntry = null;
   let inScope = false;
+  const scopeLines = [];
   const flushEntry = () => {
     if (!currentEntry) return;
     if (!currentEntry.bullets.length) currentEntry.bullets = defaultServiceBullets(currentEntry);
@@ -3171,7 +3172,7 @@ function parseAgreementNotes(notes, request) {
       inScope = false;
       return;
     }
-    if (/^scope\s*:?$/i.test(line)) {
+    if (/^(?:project\s+)?scope\s*[:\-]?\s*$/i.test(line)) {
       flushEntry();
       inScope = true;
       return;
@@ -3180,7 +3181,10 @@ function parseAgreementNotes(notes, request) {
       inScope = false;
       return;
     }
-    if (inScope) return;
+    if (inScope) {
+      scopeLines.push(line);
+      return;
+    }
 
     const baseTitle = serviceTitleFor(line);
     const hasServicePrice = Boolean(moneyFromText(line));
@@ -3212,24 +3216,11 @@ function parseAgreementNotes(notes, request) {
   });
   flushEntry();
 
-  if (!entries.length) {
-    entries.push({
-      baseTitle: /mobile/i.test(normalized) ? "Desktop + Mobile Audit" : "Accessibility Audit",
-      title: /mobile/i.test(normalized) ? "Desktop + Mobile Audit" : "Accessibility Audit",
-      price: "$1,450",
-      hours: "",
-      days: "",
-      editionLabel: "",
-      bullets: []
-    });
-    entries[0].bullets = defaultServiceBullets(entries[0]);
-  }
-
   const parsedServiceTotal = entries.reduce((sum, entry) => {
     const amount = Number(String(entry.price || "").replace(/[^\d.]/g, ""));
     return Number.isFinite(amount) ? sum + amount : sum;
   }, 0);
-  const totalCost = explicitTotalCost || (parsedServiceTotal > 0 ? formatAgreementCurrency(parsedServiceTotal) : defaults.totalCost);
+  const totalCost = explicitTotalCost || (parsedServiceTotal > 0 ? formatAgreementCurrency(parsedServiceTotal) : "");
 
   const services = [];
   const costBreakdown = [];
@@ -3246,7 +3237,7 @@ function parseAgreementNotes(notes, request) {
     timeline,
     totalCost,
     servicesText: services.join("\n"),
-    scopeText: urls.length ? urls.join("\n") : defaults.scopeText,
+    scopeText: scopeLines.length ? scopeLines.join("\n") : urls.join("\n"),
     deliverablesText: [
       "Audit Report",
       ...(entries.some((entry) => entry.baseTitle === "VPAT Service") ? [`Accessibility Conformance Report (${vpatEditionLabel})`] : []),
@@ -3272,7 +3263,9 @@ function agreementDefaultsForRequest(request) {
     totalCost: DEFAULT_AGREEMENT_TOTAL_COST,
     projectOverview: `Accessible.org will provide ${serviceName} for ${clientDisplayName} for ${projectName}. Project completion is governed by the Project Completion section below.`,
     servicesText: defaultAgreementServicesText(wcagStandard, timeline),
-    scopeText: defaultAgreementScopeText(projectName, wcagStandard),
+    // Scope must come from the request/proposal outline. Never invent a
+    // desktop/mobile scope when the requester did not provide one.
+    scopeText: "",
     deliverablesText: defaultAgreementDeliverablesText(),
     costBreakdownText: defaultAgreementCostBreakdownText(),
     trackerRequirement: "required-if-validation",
@@ -4156,6 +4149,14 @@ function hasOnlyOldPlaceholderText(value, projectName) {
     || (project && text === project && /^agreement\s+\d+$/i.test(cleanAgreementText(projectName)));
 }
 
+function isSyntheticScopeText(value) {
+  const text = cleanAgreementText(value).replace(/\s+/g, " ");
+  return /Digital asset \/ project:/i.test(text)
+    && /Desktop Environments/i.test(text)
+    && /Evaluation Methodologies/i.test(text)
+    && /Scope excludes documents/i.test(text);
+}
+
 function renderAgreementTerms(details, { editable = false } = {}) {
   const client = details.clientLegalName || "Client";
   const project = details.projectName || "the selected digital asset";
@@ -4167,17 +4168,19 @@ function renderAgreementTerms(details, { editable = false } = {}) {
     .replace(/^(\d+)\s*[- ]?day$/i, "$1 days");
   const totalCost = cleanAgreementText(details.totalCost) || DEFAULT_AGREEMENT_TOTAL_COST;
   const servicesText = hasOnlyOldPlaceholderText(details.servicesText, project)
-    ? defaultAgreementServicesText(wcagStandard, timeline)
-    : details.servicesText;
-  const scopeText = hasOnlyOldPlaceholderText(details.scopeText, project)
-    ? defaultAgreementScopeText(project, wcagStandard)
-    : details.scopeText;
+    ? ""
+    : cleanAgreementText(details.servicesText);
+  const scopeText = isSyntheticScopeText(details.scopeText) || hasOnlyOldPlaceholderText(details.scopeText, project)
+    ? ""
+    : cleanAgreementText(details.scopeText);
   const deliverablesText = hasOnlyOldPlaceholderText(details.deliverablesText, project)
-    ? defaultAgreementDeliverablesText()
-    : details.deliverablesText;
-  const costBreakdownText = cleanAgreementText(details.costBreakdownText)
-    ? details.costBreakdownText
-    : defaultAgreementCostBreakdownText();
+    ? ""
+    : cleanAgreementText(details.deliverablesText);
+  const costBreakdownText = cleanAgreementText(details.costBreakdownText);
+  const hasTechnicalSupport = /technical\s+support/i.test(servicesText);
+  const hasVpat = /\bvpat\b|accessibility\s+conformance\s+report/i.test(servicesText);
+  const hasExpedited = /\bexpedited\b/i.test(servicesText);
+  const hasMobileAudit = /desktop\s*\+\s*mobile|mobile\s+(?:audit|environment|testing)/i.test(servicesText);
   const trackerText = details.trackerRequirement === "not-required"
     ? "Accessibility Tracker is not required for this agreement unless the parties later agree otherwise in writing."
     : "The Accessibility Tracker platform is required only if Client would like Service Provider to validate fixes. Tracker is not required for the audit or other services. If validation is needed, Client may sign up month-to-month (plans start at $19/month) or purchase a 1-year plan upfront through this Agreement.";
@@ -4186,6 +4189,51 @@ function renderAgreementTerms(details, { editable = false } = {}) {
     : "Remediation must begin within 21 days of audit report delivery, no gap in project activity may exceed 14 days, and remediation and validation must be completed within 4 months of audit report delivery. Outside these windows, a new audit is required (see Validation).";
   const agreementIntroText = details.agreementIntro || `This Services Agreement (the “Agreement”) is made on ${details.agreementDate || todayIsoDate()} between Accessible.org, LLC, a Texas company with its principal place of business at 770 Broadway Street Ste 104 #1126, San Antonio, Texas 78209 (“Service Provider”), and ${client} (“Client”).`;
   const projectOverviewText = details.projectOverview || `Accessible.org will provide the following accessibility services for ${client} for ${project}. Project completion is governed by the Project Completion section below.`;
+  const selectedServicesMarkup = servicesText
+    ? proposalInlineBlock(agreementServiceBlockHtml(servicesText), "servicesText", editable)
+    : `<p class="proposal-missing-field">No selected services have been added yet.</p>`;
+  const selectedScopeMarkup = scopeText
+    ? proposalInlineBlock(multilineList(scopeText), "scopeText", editable)
+    : `<p class="proposal-missing-field">No project pages or screens have been added yet.</p>`;
+  const selectedDeliverablesMarkup = deliverablesText
+    ? proposalInlineBlock(multilineList(deliverablesText), "deliverablesText", editable)
+    : `<p class="proposal-missing-field">No deliverables have been selected yet.</p>`;
+  const selectedCostBreakdownMarkup = costBreakdownText
+    ? proposalInlineBlock(multilineList(costBreakdownText), "costBreakdownText", editable)
+    : `<p class="proposal-missing-field">No cost breakdown has been added yet.</p>`;
+  const technicalSupportMarkup = hasTechnicalSupport
+    ? `<p><strong>Technical Support Hours:</strong> Technical support hours are available for up to 5 hours and are available until the project is complete. If more than 30 minutes of technical support remains, that time will be available as a credit for up to 10 months from the date of payment. Additional technical support hours are available at $140 an hour.</p>`
+    : "";
+  const expeditedMarkup = hasExpedited
+    ? `<h3>Expedited Service</h3>
+      <p>Expedited service shortens audit report delivery from the standard 2 weeks after the project start date to the delivery time stated in Project Timeline. The expedite fee is charged per audit and is shown in the cost breakdown.</p>
+      <p>Expedited delivery depends on Client providing working access to all content within scope when payment is made. The project start date, and therefore the expedited delivery date, does not begin until Service Provider has working access.</p>`
+    : "";
+  const vpatMarkup = hasVpat
+    ? `<h3>VPAT Service</h3>
+      <p>A Voluntary Product Accessibility Template (VPAT) is used to generate an Accessibility Conformance Report (ACR). The ACR documents the conformance level of a product against the specified accessibility standard.</p>
+      <h4>Certification Details</h4>
+      <p>Service Provider certification and conformance statements are contingent upon full WCAG conformance, without exception. Certification is only possible upon either 1) an audit returning 0 accessibility issues or 2) validation of fixes.</p>
+      <h4>Documentation</h4>
+      <p>When all issues within the defined scope have been properly fixed and validated, Service Provider can issue certification and conformance documentation. Certification is only issued when there is full conformance with the technical standard for the entire defined scope.</p>
+      <h4>VPAT / Accessibility Conformance Report (ACR)</h4>
+      <p>The ACR documents the conformance level of a product against the specified accessibility standard.</p>
+      <h4>Accessible.org Certification</h4>
+      <p>Accessible.org Certification confirms full conformance with the specified WCAG standard and includes the scope of certification, date of issuance, evaluation methodologies, and Service Provider’s qualifications as accessibility experts.</p>
+      <h4>Statement of Conformance</h4>
+      <p>A Statement of Conformance follows the W3C’s conformance requirements and states that the listed assets, pages, and screens are fully WCAG conformant.</p>
+      <h4>Statement of Partial Conformance</h4>
+      <p>If parts of Client’s digital asset are not under Client’s control and are non-conformant, a Statement of Partial Conformance can be issued stating that all controllable elements are WCAG conformant.</p>`
+    : "";
+  const auditEnvironmentsMarkup = hasMobileAudit
+    ? `<h4>Desktop Environments</h4>
+      ${agreementBulletList(["Assistive Technology: NVDA screen reader", "Browser: Google Chrome", "Device: PC Desktop", "Operating System: Windows 11"])}
+      <h4>Mobile Environments</h4>
+      ${agreementBulletList(["Assistive Technology: VoiceOver screen reader", "Browser: Safari", "Device: iPhone", "Operating System: iOS"])}
+      <h4>Evaluation Methodologies</h4>`
+    : `<h4>Desktop Environments</h4>
+      ${agreementBulletList(["Assistive Technology: NVDA screen reader", "Browser: Google Chrome", "Device: PC Desktop", "Operating System: Windows 11"])}
+      <h4>Evaluation Methodologies</h4>`;
 
   return `
     <div class="proposal-terms-content">
@@ -4194,7 +4242,7 @@ function renderAgreementTerms(details, { editable = false } = {}) {
 
       <h3>Project Overview</h3>
       ${proposalInlineBlock(multilineParagraph(projectOverviewText), "projectOverview", editable)}
-      ${proposalInlineBlock(agreementServiceBlockHtml(servicesText), "servicesText", editable)}
+      ${selectedServicesMarkup}
 
       <h3>Key Terms</h3>
       <p>Below are key provisions of this Agreement. The full terms govern.</p>
@@ -4202,7 +4250,7 @@ function renderAgreementTerms(details, { editable = false } = {}) {
       <p><strong>Electronic Payment Only:</strong> All payments must be made electronically. Physical checks and third-party payment platforms (e.g., Bill.com, Rippling, etc.) are not accepted. Wire transfer or ACH is preferred for agreements with a Total Cost over $10,000.</p>
       <p><strong>Accessibility Tracker:</strong> ${escapeHtml(trackerText)}</p>
       <p><strong>Scope:</strong> The scope named in this Agreement is final upon execution. Post-execution changes are addressed through Addendum and may involve additional fees.</p>
-      <p><strong>Technical Support Hours:</strong> Technical support hours are available for up to 5 hours and are available until the project is complete. If more than 30 minutes of technical support remains, that time will be available as a credit for up to 10 months from the date of payment. Additional technical support hours are available at $140 an hour.</p>
+      ${technicalSupportMarkup}
       <p><strong>Validation Windows:</strong> ${escapeHtml(validationText)}</p>
 
       <h3>Project Timeline</h3>
@@ -4233,11 +4281,7 @@ function renderAgreementTerms(details, { editable = false } = {}) {
       <p>We conduct thorough, formal accessibility evaluations using a robust combination of environments and methodologies. Choosing the desktop + mobile option means your audit will include additional mobile environments as marked below.</p>
       <p>Additional environments can be added for a fee upon request.</p>
       <p>Audit work is measured against ${escapeHtml(wcagStandard)} unless another standard is expressly stated in this Agreement.</p>
-      <h4>Desktop Environments</h4>
-      ${agreementBulletList(["Assistive Technology: NVDA screen reader", "Browser: Google Chrome", "Device: PC Desktop", "Operating System: Windows 11"])}
-      <h4>Mobile Environments</h4>
-      ${agreementBulletList(["Assistive Technology: VoiceOver screen reader", "Browser: Safari", "Device: iPhone", "Operating System: iOS"])}
-      <h4>Evaluation Methodologies</h4>
+      ${auditEnvironmentsMarkup}
       ${agreementBulletList(["Screen reader testing", "Keyboard-only interaction", "Code inspection", "Visual inspection", "Browser zoom 200% and 400%", "Color contrast analyzer tool", "Automated accessibility scan (AXE)"])}
       <h4>Audit Report</h4>
       <p>Upon audit completion, you will receive a detailed Excel spreadsheet report that includes the following information:</p>
@@ -4284,31 +4328,20 @@ function renderAgreementTerms(details, { editable = false } = {}) {
         "The formal evaluation may require submitting forms, creating records, and interacting with features as an end user would. Client is responsible for providing an environment and accounts suitable for this activity. Service Provider is not responsible for records or data created during the audit."
       ])}
 
-      <h3>VPAT Service</h3>
-      <p>A Voluntary Product Accessibility Template (VPAT) is used to generate an Accessibility Conformance Report (ACR). The ACR documents the conformance level of a product against the specified accessibility standard.</p>
-      <h4>Certification Details</h4>
-      <p>Service Provider certification and conformance statements are contingent upon full WCAG conformance, without exception. Certification is only possible upon either 1) an audit returning 0 accessibility issues or 2) validation of fixes.</p>
-      <h4>Documentation</h4>
-      <p>When all issues within the defined scope have been properly fixed and validated, Service Provider can issue certification and conformance documentation. Certification is only issued when there is full conformance with the technical standard for the entire defined scope.</p>
-      <h4>VPAT / Accessibility Conformance Report (ACR)</h4>
-      <p>The ACR documents the conformance level of a product against the specified accessibility standard.</p>
-      <h4>Accessible.org Certification</h4>
-      <p>Accessible.org Certification confirms full conformance with the specified WCAG standard and includes the scope of certification, date of issuance, evaluation methodologies, and Service Provider’s qualifications as accessibility experts.</p>
-      <h4>Statement of Conformance</h4>
-      <p>A Statement of Conformance follows the W3C’s conformance requirements and states that the listed assets, pages, and screens are fully WCAG conformant.</p>
-      <h4>Statement of Partial Conformance</h4>
-      <p>If parts of Client’s digital asset are not under Client’s control and are non-conformant, a Statement of Partial Conformance can be issued stating that all controllable elements are WCAG conformant.</p>
+      ${expeditedMarkup}
+
+      ${vpatMarkup}
 
       <h3>Project Deliverables</h3>
       <p>Service Provider will email all document deliverables including reports and documentation.</p>
-      ${proposalInlineBlock(multilineList(deliverablesText), "deliverablesText", editable)}
+      ${selectedDeliverablesMarkup}
       <h4>Deliverables License</h4>
       <p>Service Provider retains ownership of its methodologies, templates, evaluation processes, and pre-existing materials used to produce the deliverables. Upon receipt of full payment, Service Provider grants Client a perpetual, non-exclusive, royalty-free, worldwide license to use, reproduce, distribute, and publish the deliverables identified in this Agreement, including the Accessibility Conformance Reports, for Client’s business purposes, including in RFP responses and procurement processes. Deliverables must be presented without alteration and together with the scope, standard, environment, and date of issuance stated within them. This license survives termination or expiration of this Agreement.</p>
 
       <h3>Project Scope</h3>
       <p>Audit scope includes all content, non-document media (e.g., videos, images) on the URLs and screens named below.</p>
       <p>Scope does not include any documents (PDFs, Word documents, etc.), third-party portals, subdomains, websites, pages, screens, properties, etc. not named below.</p>
-      ${proposalInlineBlock(multilineList(scopeText), "scopeText", editable)}
+      ${selectedScopeMarkup}
       <h4>Scope Acceptance</h4>
       <p>Client has reviewed and agrees to the scope of services described in this Agreement, including all deliverables and pricing. The scope is final upon execution. Any changes Client wishes to make to the scope must be requested and incorporated into this Agreement before it is executed by both parties.</p>
       <p>Changes requested after execution may be addressed through a separate addendum at Service Provider’s discretion and may involve additional fees.</p>
@@ -4327,7 +4360,7 @@ function renderAgreementTerms(details, { editable = false } = {}) {
       <h4>Total Cost</h4>
       <p>${proposalInlineText(totalCost, "totalCost", editable)}</p>
       <h4>Cost Breakdown</h4>
-      ${proposalInlineBlock(multilineList(costBreakdownText), "costBreakdownText", editable)}
+      ${selectedCostBreakdownMarkup}
       <p>Cost does not include any services not named under cost breakdown.</p>
 
       <h3>Project Completion</h3>

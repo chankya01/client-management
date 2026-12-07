@@ -2542,7 +2542,7 @@ a {
 }
 
 .proposal-terms-content .agreement-service-title {
-  font-size: 18px;
+  font-size: 16px;
   font-weight: 800;
   letter-spacing: -0.015em;
   line-height: 1.25;
@@ -2565,8 +2565,8 @@ a {
 
 .proposal-terms-content {
   color: #000;
-  counter-reset: agreement-section;
   font-size: 1.04rem;
+  line-height: 1.45;
 }
 
 .proposal-terms-content .agreement-document-title {
@@ -2595,20 +2595,17 @@ a {
 }
 
 .proposal-terms-content h3 {
-  border-top: 1px solid #b7c3d2;
+  border-top: 0;
   color: #000;
-  counter-increment: agreement-section;
-  font-size: 24px;
+  font-size: 20px;
   letter-spacing: -0.025em;
   line-height: 1.25;
-  margin: 48px 0 16px;
-  padding-top: 24px;
+  margin: 42px 0 16px;
+  padding-top: 0;
 }
 
 .proposal-terms-content h3::before {
-  color: #000;
-  content: counter(agreement-section) ". ";
-  font-weight: 800;
+  content: none;
 }
 
 .proposal-terms-content h4 {
@@ -2617,6 +2614,11 @@ a {
   font-weight: 700;
   line-height: 1.35;
   margin: 18px 0 6px;
+}
+
+.proposal-terms-content .proposal-missing-field {
+  color: #9a3412;
+  font-style: italic;
 }
 
 .proposal-mnda-content {
