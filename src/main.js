@@ -2842,11 +2842,13 @@ function proposalViewerModal() {
   const details = isDraft
     ? state.signatureDraft || {}
     : parseAgreementDetailsFromSnapshot(proposalDocument.agreement || {}, { document: proposalDocument });
-  const standaloneMnda = signatureDocumentKind(details) === "mnda";
-  const uploadedDocument = signatureDocumentKind(details) === "uploaded";
+  const detailKind = signatureDocumentKind(details);
+  const standaloneMnda = ["mnda", "uploaded-mnda"].includes(detailKind);
+  const uploadedDocument = ["uploaded", "uploaded-mnda"].includes(detailKind);
+  const uploadedDocumentLabel = signatureDocumentKind(details) === "uploaded-mnda" ? "MNDA" : "proposal";
   const title = isDraft
     ? (standaloneMnda ? "MNDA preview" : "Proposal preview")
-    : (proposalDocument.title || (uploadedDocument ? "Uploaded Accessibility Services Proposal" : "Accessibility Services Proposal"));
+    : (proposalDocument.title || (uploadedDocument ? `Uploaded Accessibility Services ${uploadedDocumentLabel}` : "Accessibility Services Proposal"));
   const proposalUrl = proposalDocument
     ? (proposalDocument.recipients || []).find((recipient) => recipient.signing_url)?.signing_url || ""
     : "";
@@ -2883,8 +2885,8 @@ function proposalViewerModal() {
                   <span class="uploaded-proposal-icon" aria-hidden="true">DOCX</span>
                   <div>
                     <h3>${escapeHtml(title)}</h3>
-                    <p>This proposal was uploaded as an original Word document and will be signed without changing its content.</p>
-                    ${uploadedFileUrl ? `<a class="primary" href="${escapeHtml(uploadedFileUrl)}" download="${escapeHtml(details.uploadedFileName || title)}" target="_blank" rel="noopener noreferrer">Download Word proposal</a>` : `<p class="helper">The Word file is not available for download yet.</p>`}
+                    <p>This ${uploadedDocumentLabel} was uploaded as an original Word document and will be signed without changing its content.</p>
+                    ${uploadedFileUrl ? `<a class="primary" href="${escapeHtml(uploadedFileUrl)}" download="${escapeHtml(details.uploadedFileName || title)}" target="_blank" rel="noopener noreferrer">Download Word ${uploadedDocumentLabel}</a>` : `<p class="helper">The Word file is not available for download yet.</p>`}
                   </div>
                 </div>
               </div>`
@@ -2960,7 +2962,9 @@ function sentProposalsCard(documents, documentKind = "") {
   const filteredDocuments = documentKind
     ? documents.filter((document) => {
       const kind = signatureDocumentKind(parseAgreementDetailsFromSnapshot(document.agreement || {}, { document }));
-      return documentKind === "proposal" ? ["proposal", "uploaded"].includes(kind) : kind === documentKind;
+      if (documentKind === "proposal") return ["proposal", "uploaded"].includes(kind);
+      if (documentKind === "mnda") return ["mnda", "uploaded-mnda"].includes(kind);
+      return kind === documentKind;
     })
     : documents;
   const sortedDocuments = [...filteredDocuments].sort((left, right) => (
@@ -2969,9 +2973,9 @@ function sentProposalsCard(documents, documentKind = "") {
   return `
     <section class="card sent-proposals-card">
       <div class="section-heading-row">
-        <p class="section-label sent-proposals-title">${documentKind === "mnda" ? "MNDA List" : documentKind === "proposal" ? "Proposal List" : documentKind === "uploaded" ? "Uploaded Proposal List" : "Proposal and MNDA List"}</p>
+        <p class="section-label sent-proposals-title">${documentKind === "mnda" ? "MNDA List" : documentKind === "proposal" ? "Proposal List" : documentKind === "uploaded-mnda" ? "Uploaded MNDA List" : documentKind === "uploaded" ? "Uploaded Proposal List" : "Proposal and MNDA List"}</p>
       </div>
-      <p class="helper">Select a ${documentKind === "mnda" ? "MNDA" : "proposal"} file name to open the full document.</p>
+      <p class="helper">Select a ${["mnda", "uploaded-mnda"].includes(documentKind) ? "MNDA" : "proposal"} file name to open the full document.</p>
       <div class="sent-proposals-dropdown" role="list">
         ${sortedDocuments.map((document) => sentProposalFileRow(document)).join("") || `<p class="helper">No proposals or MNDAs have been sent yet.</p>`}
       </div>
@@ -3082,6 +3086,8 @@ VPAT Service: $350`;
 }
 
 function signatureDocumentKind(details = {}) {
+  if (details.documentKind === "uploaded-mnda"
+    || details.kind === "uploaded_mnda_v1") return "uploaded-mnda";
   if (details.documentKind === "uploaded"
     || details.kind === "uploaded_document_v1") return "uploaded";
   return details.documentKind === "mnda" || details.kind === "accessible_mnda_v1"
@@ -3090,6 +3096,7 @@ function signatureDocumentKind(details = {}) {
 }
 
 function signatureDocumentKindLabel(details = {}) {
+  if (signatureDocumentKind(details) === "uploaded-mnda") return "Uploaded MNDA";
   if (signatureDocumentKind(details) === "uploaded") return "Uploaded Proposal";
   return signatureDocumentKind(details) === "mnda"
     ? "MNDA"
@@ -3318,14 +3325,16 @@ function agreementDetailsFromFormData(formData, request) {
   const requestedKind = String(formData.get("documentKind") || state.signatureDocumentKind || "proposal").trim();
   const documentKind = requestedKind === "mnda"
     ? "mnda"
-    : requestedKind === "uploaded"
-      ? "uploaded"
+    : ["uploaded", "uploaded-mnda"].includes(requestedKind)
+      ? requestedKind
       : "proposal";
   return {
     kind: documentKind === "mnda"
       ? "accessible_mnda_v1"
-      : documentKind === "uploaded"
-        ? "uploaded_document_v1"
+      : documentKind === "uploaded-mnda"
+        ? "uploaded_mnda_v1"
+        : documentKind === "uploaded"
+          ? "uploaded_document_v1"
         : "accessible_terms_v1",
     documentKind,
     agreementDate: textValue("agreementDate"),
@@ -3357,8 +3366,8 @@ function signatureDraftFromForm(form) {
   const requestedKind = String(formData.get("documentKind") || state.signatureDocumentKind || "proposal");
   const documentKind = requestedKind === "mnda"
     ? "mnda"
-    : requestedKind === "uploaded"
-      ? "uploaded"
+    : ["uploaded", "uploaded-mnda"].includes(requestedKind)
+      ? requestedKind
       : "proposal";
   state.signatureDocumentKind = documentKind;
   const agreementDetails = agreementDetailsFromFormData(formData, request);
@@ -3372,8 +3381,10 @@ function signatureDraftFromForm(form) {
     title: String(formData.get("title") || (
       documentKind === "mnda"
         ? "Mutual Confidentiality and Non-Disclosure Agreement"
-        : documentKind === "uploaded"
-          ? state.signatureDraft?.uploadedFileName || "Uploaded Accessibility Services Proposal"
+        : documentKind === "uploaded-mnda"
+          ? state.signatureDraft?.uploadedFileName || "Uploaded Mutual Confidentiality and Non-Disclosure Agreement"
+          : documentKind === "uploaded"
+            ? state.signatureDraft?.uploadedFileName || "Uploaded Accessibility Services Proposal"
           : "Accessibility Services Proposal"
     )),
     documentPurpose: String(formData.get("documentPurpose") || "signature"),
@@ -3525,13 +3536,15 @@ function mndaFormFields(request) {
 
 function proposalBuilderPreview(request) {
   const draft = state.signatureDraft || {};
-  if (signatureDocumentKind(draft) === "uploaded") {
+  const draftKind = signatureDocumentKind(draft);
+  if (["uploaded", "uploaded-mnda"].includes(draftKind)) {
+    const uploadedLabel = draftKind === "uploaded-mnda" ? "Uploaded MNDA" : "Uploaded proposal";
     const fileName = draft.uploadedFileName || draft.uploadedFile?.name || "Uploaded proposal";
     return `
       <section class="proposal-builder-preview">
         <div class="proposal-builder-preview-header">
           <div>
-            <p class="section-label">Uploaded proposal preview</p>
+            <p class="section-label">${uploadedLabel} preview</p>
             <h2>${escapeHtml(fileName)}</h2>
           </div>
           <div class="proposal-builder-preview-actions">
@@ -3610,7 +3623,9 @@ function proposalBuilderPreview(request) {
 
 function proposalBuilderChat(request) {
   const draft = state.signatureDraft || {};
-  if (signatureDocumentKind(draft) === "uploaded") {
+  const draftKind = signatureDocumentKind(draft);
+  if (["uploaded", "uploaded-mnda"].includes(draftKind)) {
+    const uploadedLabel = draftKind === "uploaded-mnda" ? "MNDA" : "proposal";
     const uploadedFile = draft.uploadedFile;
     const fileName = draft.uploadedFileName || uploadedFile?.name || "";
     return `
@@ -3618,12 +3633,12 @@ function proposalBuilderChat(request) {
         <div class="proposal-chat-header">
           <div class="proposal-chat-avatar" aria-hidden="true">▣</div>
           <div>
-            <strong>Upload proposal document</strong>
-            <p>Upload the approved Word proposal. We will send this file through the existing private review and digital-signature process.</p>
+            <strong>Upload ${uploadedLabel} document</strong>
+            <p>Upload the approved Word ${uploadedLabel}. We will send this file through the existing private review and digital-signature process.</p>
           </div>
         </div>
         <label class="field">
-          <span>Word proposal (.doc or .docx)</span>
+          <span>Word ${uploadedLabel} (.doc or .docx)</span>
           <input type="file" name="uploadedProposalFile" accept=".doc,.docx,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document" data-uploaded-proposal-file />
         </label>
         ${fileName ? `<p class="uploaded-proposal-file"><strong>${escapeHtml(fileName)}</strong><span>${formatFileSize(draft.uploadedFileSize || uploadedFile?.size || 0)}</span></p>` : `<p class="helper">The client will download the original Word file and sign through the same secure link.</p>`}
@@ -3699,24 +3714,37 @@ function signatureDocumentsPage({ forcedKind = "" } = {}) {
   const clientRequests = requestsForClient(initialClientId);
   const selectedRequest = clientRequests.find((request) => request.id === draft.requestId) || null;
   const documentKind = forcedKind === "mnda" ? "mnda" : signatureDocumentKind(draft);
-  const pageTitle = documentKind === "mnda" ? "MNDA" : "Proposals";
+  const isMndaDocument = ["mnda", "uploaded-mnda"].includes(documentKind);
+  const isUploadedDocument = ["uploaded", "uploaded-mnda"].includes(documentKind);
+  const pageTitle = isMndaDocument ? "MNDA" : "Proposals";
   const documentTitle = documentKind === "mnda"
     ? "Mutual Confidentiality and Non-Disclosure Agreement"
+    : documentKind === "uploaded-mnda"
+      ? draft.uploadedFileName || "Uploaded Mutual Confidentiality and Non-Disclosure Agreement"
     : documentKind === "uploaded"
       ? draft.uploadedFileName || "Uploaded Accessibility Services Proposal"
       : "Accessibility Services Proposal";
+  const documentDescription = documentKind === "mnda"
+    ? "Create a standalone mutual confidentiality and non-disclosure agreement, review it, and send it for signature."
+    : documentKind === "uploaded-mnda"
+      ? "Upload an approved Word MNDA and send it through the existing review and digital-signature process."
+      : documentKind === "uploaded"
+        ? "Upload an approved Word proposal and send it through the existing review and digital-signature process."
+        : "Build a client-facing proposal from a short conversation, review it, and send it for signature.";
+  const uploadButtonKind = isMndaDocument ? "uploaded-mnda" : "uploaded";
+  const uploadButtonLabel = isMndaDocument ? "Upload Word MNDA" : "Upload Word Proposal";
 
   return `
     <section class="${isInternal() ? "admin-page" : "page"}">
       <div class="admin-heading">
         <div>
           <h1>${pageTitle}</h1>
-          <p class="subtitle">${documentKind === "mnda" ? "Create a standalone mutual confidentiality and non-disclosure agreement, review it, and send it for signature." : documentKind === "uploaded" ? "Upload an approved Word proposal and send it through the existing review and digital-signature process." : "Build a client-facing proposal from a short conversation, review it, and send it for signature."}</p>
+          <p class="subtitle">${documentDescription}</p>
         </div>
         ${isInternal() ? `
           <div class="signature-document-header-actions">
-            <button class="primary" type="button" data-show-proposal-form="${documentKind === "mnda" ? "mnda" : "proposal"}">Add ${documentKind === "mnda" ? "MNDA" : "Proposal"}</button>
-            <button class="secondary" type="button" data-show-proposal-form="uploaded">Upload Word Proposal</button>
+            <button class="primary" type="button" data-show-proposal-form="${isMndaDocument ? "mnda" : "proposal"}">Add ${isMndaDocument ? "MNDA" : "Proposal"}</button>
+            <button class="secondary" type="button" data-show-proposal-form="${uploadButtonKind}">${uploadButtonLabel}</button>
           </div>
         ` : ""}
       </div>
@@ -3740,7 +3768,7 @@ function signatureDocumentsPage({ forcedKind = "" } = {}) {
           <input type="hidden" name="title" value="${escapeHtml(draft.title || documentTitle)}" />
           <input type="hidden" name="documentPurpose" value="signature" />
           <input type="hidden" name="documentKind" value="${escapeHtml(documentKind)}" />
-          ${documentKind === "mnda" ? mndaFormFields(selectedRequest) : proposalHiddenFields(selectedRequest)}
+          ${isMndaDocument ? mndaFormFields(selectedRequest) : proposalHiddenFields(selectedRequest)}
           </div>
           ${proposalBuilderChat(selectedRequest)}
           ${proposalBuilderPreview(selectedRequest)}
@@ -3751,7 +3779,7 @@ function signatureDocumentsPage({ forcedKind = "" } = {}) {
             <button class="secondary add-recipient-button" type="button" data-add-signature-recipient>Add Recipient</button>
           </section>
           <div class="signature-form-actions">
-            <button class="primary" type="submit" ${draft.proposalGenerated ? "" : "disabled"}>Send ${documentKind === "mnda" ? "MNDA" : "proposal"}</button>
+            <button class="primary" type="submit" ${draft.proposalGenerated ? "" : "disabled"}>Send ${isMndaDocument ? "MNDA" : "proposal"}</button>
             <button class="secondary" type="button" data-cancel-proposal-form>Close</button>
           </div>
         </form>
@@ -3889,6 +3917,10 @@ function parseAgreementDetailsFromSnapshot(agreement, payload) {
       const parsed = JSON.parse(text);
       if (parsed?.kind === "accessible_terms_v1"
         || parsed?.kind === "accessible_mnda_v1"
+        || parsed?.kind === "uploaded_document_v1"
+        || parsed?.kind === "uploaded_mnda_v1"
+        || parsed?.documentKind === "uploaded"
+        || parsed?.documentKind === "uploaded-mnda"
         || parsed?.documentKind === "mnda") return parsed;
     } catch {
       return {
@@ -4606,7 +4638,9 @@ function renderPublicSignaturePanel({ alreadySigned, canSign, payload, recipient
 }
 
 function renderPublicUploadedProposal(payload, agreementDetails, { alreadySigned, canSign, recipientName, signedDetails, signedAt }) {
-  const fileName = agreementDetails.uploadedFileName || payload.document?.file_name || payload.document?.title || "Uploaded proposal.docx";
+  const uploadedMnda = signatureDocumentKind(agreementDetails) === "uploaded-mnda";
+  const documentLabel = uploadedMnda ? "MNDA" : "proposal";
+  const fileName = agreementDetails.uploadedFileName || payload.document?.file_name || payload.document?.title || `Uploaded ${documentLabel}.docx`;
   const documentUrl = payload.document_url || agreementDetails.uploadedFileUrl || "";
   const title = agreementDetails.title || payload.document?.title || fileName;
   root.innerHTML = `
@@ -4614,7 +4648,7 @@ function renderPublicUploadedProposal(payload, agreementDetails, { alreadySigned
       <aside class="proposal-sidebar">
         ${brandLogo("signin")}
         <nav class="proposal-sidebar-nav" aria-label="Proposal sections">
-          <button type="button" class="active" data-proposal-page="uploaded-document">Document</button>
+          <button type="button" class="active" data-proposal-page="uploaded-document">${documentLabel}</button>
         </nav>
       </aside>
       <div class="proposal-document">
@@ -4624,9 +4658,9 @@ function renderPublicUploadedProposal(payload, agreementDetails, { alreadySigned
             <div class="uploaded-proposal-preview-card">
               <span class="uploaded-proposal-icon" aria-hidden="true">DOCX</span>
               <div>
-                <h2>Uploaded Word proposal</h2>
-                <p>This is the original proposal file provided by Accessible.org. Its wording and formatting are unchanged.</p>
-                ${documentUrl ? `<a class="primary" href="${escapeHtml(documentUrl)}" download="${escapeHtml(fileName)}" target="_blank" rel="noopener noreferrer">Download Word proposal</a>` : `<p class="helper">The Word file is temporarily unavailable. Contact the sender for a new link.</p>`}
+                <h2>Uploaded Word ${documentLabel}</h2>
+                <p>This is the original ${documentLabel} file provided by Accessible.org. Its wording and formatting are unchanged.</p>
+                ${documentUrl ? `<a class="primary" href="${escapeHtml(documentUrl)}" download="${escapeHtml(fileName)}" target="_blank" rel="noopener noreferrer">Download Word ${documentLabel}</a>` : `<p class="helper">The Word file is temporarily unavailable. Contact the sender for a new link.</p>`}
               </div>
             </div>
           </div>
@@ -4689,7 +4723,7 @@ function renderPublicSignature() {
   const agreementTitle = agreement.title || payload.document?.title || "Proposal";
   const agreementDetails = parseAgreementDetailsFromSnapshot(agreement, payload);
   const standaloneMnda = signatureDocumentKind(agreementDetails) === "mnda";
-  if (signatureDocumentKind(agreementDetails) === "uploaded") {
+  if (["uploaded", "uploaded-mnda"].includes(signatureDocumentKind(agreementDetails))) {
     renderPublicUploadedProposal(payload, agreementDetails, {
       alreadySigned,
       canSign,
@@ -5563,13 +5597,15 @@ function attachEvents() {
   document.querySelectorAll("[data-show-proposal-form]").forEach((button) => {
     button.addEventListener("click", () => {
       state.proposalFormOpen = true;
-      state.signatureDocumentKind = ["mnda", "uploaded"].includes(button.dataset.showProposalForm)
+      state.signatureDocumentKind = ["mnda", "uploaded", "uploaded-mnda"].includes(button.dataset.showProposalForm)
         ? button.dataset.showProposalForm
         : "proposal";
       state.signatureDraft = state.signatureDocumentKind === "mnda"
         ? { documentKind: "mnda", title: "Mutual Confidentiality and Non-Disclosure Agreement", proposalGenerated: false }
-        : state.signatureDocumentKind === "uploaded"
-          ? { documentKind: "uploaded", title: "Uploaded Accessibility Services Proposal", proposalGenerated: false }
+        : state.signatureDocumentKind === "uploaded-mnda"
+          ? { documentKind: "uploaded-mnda", title: "Uploaded Mutual Confidentiality and Non-Disclosure Agreement", proposalGenerated: false }
+          : state.signatureDocumentKind === "uploaded"
+            ? { documentKind: "uploaded", title: "Uploaded Accessibility Services Proposal", proposalGenerated: false }
           : {};
       render();
       document.querySelector("[data-signature-client-select]")?.focus();
@@ -6025,13 +6061,19 @@ function attachEvents() {
           return;
         }
         signatureDraftFromForm(signatureDocumentForm);
+        const uploadedDocumentKind = ["uploaded", "uploaded-mnda"].includes(signatureDocumentKind(state.signatureDraft))
+          ? signatureDocumentKind(state.signatureDraft)
+          : "uploaded";
         if (state.signatureDraft?.uploadedFileUrl?.startsWith?.("blob:")) {
           URL.revokeObjectURL(state.signatureDraft.uploadedFileUrl);
         }
+        const uploadedTitle = uploadedDocumentKind === "uploaded-mnda"
+          ? "Uploaded Mutual Confidentiality and Non-Disclosure Agreement"
+          : "Uploaded Accessibility Services Proposal";
         state.signatureDraft = {
           ...state.signatureDraft,
-          documentKind: "uploaded",
-          title: file.name.replace(/\.(?:docx?|DOCX?)$/i, "") || "Uploaded Accessibility Services Proposal",
+          documentKind: uploadedDocumentKind,
+          title: file.name.replace(/\.(?:docx?|DOCX?)$/i, "") || uploadedTitle,
           uploadedFile: file,
           uploadedFileName: file.name,
           uploadedFileMimeType: file.type || "application/octet-stream",
@@ -6056,7 +6098,8 @@ function attachEvents() {
       signatureDraftFromForm(form);
       const formData = new FormData(form);
       const request = state.requests.find((item) => item.id === formData.get("requestId"));
-      const isUploadedDocument = signatureDocumentKind(state.signatureDraft) === "uploaded";
+      const uploadedDocumentKind = signatureDocumentKind(state.signatureDraft);
+      const isUploadedDocument = ["uploaded", "uploaded-mnda"].includes(uploadedDocumentKind);
       const uploadedFile = state.signatureDraft?.uploadedFile || null;
       const names = formData.getAll("recipientName").map(String);
       const emails = formData.getAll("recipientEmail").map(String);
@@ -6088,13 +6131,17 @@ function attachEvents() {
         try {
           let uploadedFileRecord = null;
           if (isUploadedDocument) {
-            uploadedFileRecord = await uploadSignatureDocumentFile({ request, file: uploadedFile });
+            uploadedFileRecord = await uploadSignatureDocumentFile({
+              request,
+              file: uploadedFile,
+              documentKind: uploadedDocumentKind
+            });
           }
           const agreementDetails = {
             ...agreementDetailsFromFormData(formData, request),
             ...(uploadedFileRecord ? {
-              documentKind: "uploaded",
-              kind: "uploaded_document_v1",
+              documentKind: uploadedDocumentKind,
+              kind: uploadedDocumentKind === "uploaded-mnda" ? "uploaded_mnda_v1" : "uploaded_document_v1",
               uploadedFileName: uploadedFileRecord.fileName,
               uploadedFileMimeType: uploadedFileRecord.mimeType,
               uploadedFileSize: uploadedFileRecord.fileSize,
@@ -6118,7 +6165,11 @@ function attachEvents() {
           form.reset();
           const failedEmail = (createdDocument.email_results || []).find((result) => result && result.sent === false);
           const messageWarning = createdDocument.message_result?.created === false ? " Message entry was not created." : "";
-          const documentLabel = isUploadedDocument ? "Uploaded proposal" : formData.get("documentKind") === "mnda" ? "MNDA" : "Proposal";
+          const documentLabel = uploadedDocumentKind === "uploaded-mnda"
+            ? "Uploaded MNDA"
+            : isUploadedDocument
+              ? "Uploaded proposal"
+              : formData.get("documentKind") === "mnda" ? "MNDA" : "Proposal";
           showToast(failedEmail
             ? `${documentLabel} saved, but email was not sent: ${failedEmail.reason || "email service failed."}${messageWarning}`
             : `${requiresSignature ? `${documentLabel} sent for review.` : `${documentLabel} sent for viewing.`}${messageWarning}`

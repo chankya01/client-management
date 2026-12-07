@@ -1169,7 +1169,8 @@ async function handleApi(req, res, url) {
       storagePath,
       fileName: body.fileName,
       mimeType: body.mimeType || "application/octet-stream",
-      fileSize: Number(body.fileSize || fileBuffer.length)
+      fileSize: Number(body.fileSize || fileBuffer.length),
+      documentKind: body.documentKind === "uploaded-mnda" ? "uploaded-mnda" : "uploaded"
     });
   }
 

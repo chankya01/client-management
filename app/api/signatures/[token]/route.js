@@ -264,7 +264,10 @@ export async function POST(request, { params }) {
       tablePath("requests", `?select=id,request_number,title,client_id&id=eq.${encodeValue(payload.document.request_id)}&limit=1`)
     );
     const requestRowForSignature = requestRowsForSignature?.[0];
-    const isMnda = payload.agreement?.documentKind === "mnda" || payload.agreement?.kind === "accessible_mnda_v1";
+    const isMnda = payload.agreement?.documentKind === "mnda"
+      || payload.agreement?.documentKind === "uploaded-mnda"
+      || payload.agreement?.kind === "accessible_mnda_v1"
+      || payload.agreement?.kind === "uploaded_mnda_v1";
     const documentLabel = isMnda ? "MNDA" : "Agreement";
     await supabaseAdminFetch(tablePath("signature_documents", `?id=eq.${encodeValue(payload.document.id)}`), {
       method: "PATCH",

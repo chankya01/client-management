@@ -103,7 +103,8 @@ async function ensureCompletedAgreementMessage(document, recipients, events, ori
   try {
     const snapshot = (events || []).find((event) => event.event_type === "agreement_snapshot");
     const parsed = snapshot?.event_note ? JSON.parse(snapshot.event_note) : null;
-    if (parsed?.documentKind === "mnda" || parsed?.kind === "accessible_mnda_v1") documentLabel = "MNDA";
+    if (parsed?.documentKind === "mnda" || parsed?.documentKind === "uploaded-mnda" || parsed?.kind === "accessible_mnda_v1" || parsed?.kind === "uploaded_mnda_v1") documentLabel = "MNDA";
+    if (parsed?.documentKind === "uploaded") documentLabel = "Uploaded proposal";
   } catch {
     documentLabel = "Agreement";
   }
@@ -249,16 +250,20 @@ export async function POST(request) {
       const parsedAgreement = JSON.parse(agreement.agreementText);
       documentKind = parsedAgreement?.documentKind === "mnda" || parsedAgreement?.kind === "accessible_mnda_v1"
         ? "mnda"
-        : parsedAgreement?.documentKind === "uploaded" || parsedAgreement?.kind === "uploaded_document_v1"
-          ? "uploaded"
+        : parsedAgreement?.documentKind === "uploaded-mnda" || parsedAgreement?.kind === "uploaded_mnda_v1"
+          ? "uploaded-mnda"
+          : parsedAgreement?.documentKind === "uploaded" || parsedAgreement?.kind === "uploaded_document_v1"
+            ? "uploaded"
           : "proposal";
     } catch {
       documentKind = "proposal";
     }
-    const documentLabel = documentKind === "mnda" ? "MNDA" : documentKind === "uploaded" ? "Uploaded proposal" : "Proposal";
-    const uploadedDocument = documentKind === "uploaded";
+    const documentLabel = ["mnda", "uploaded-mnda"].includes(documentKind)
+      ? (documentKind === "uploaded-mnda" ? "Uploaded MNDA" : "MNDA")
+      : documentKind === "uploaded" ? "Uploaded proposal" : "Proposal";
+    const uploadedDocument = ["uploaded", "uploaded-mnda"].includes(documentKind);
     if (uploadedDocument && (!body.bucketName || !body.storagePath || !body.fileName)) {
-      return apiJson({ error: "Upload the Word proposal before sending it for signature." }, 400);
+      return apiJson({ error: `Upload the Word ${documentKind === "uploaded-mnda" ? "MNDA" : "proposal"} before sending it for signature.` }, 400);
     }
 
     const createdDocuments = await supabaseAdminFetch(tablePath("signature_documents"), {
@@ -329,7 +334,7 @@ export async function POST(request) {
         body: JSON.stringify({
           request_id: requestId,
           sender_id: profile.id,
-          message: `${requiresSignature ? `${documentLabel} ready for review` : `${documentLabel} shared`}: ${document.title || (documentKind === "mnda" ? "Mutual Confidentiality and Non-Disclosure Agreement" : "Accessibility Services Proposal")}.\n${proposalLinks ? `Open ${documentLabel.toLowerCase()}:\n${proposalLinks}` : "Recipients received their private link by email."}`,
+          message: `${requiresSignature ? `${documentLabel} ready for review` : `${documentLabel} shared`}: ${document.title || (["mnda", "uploaded-mnda"].includes(documentKind) ? "Mutual Confidentiality and Non-Disclosure Agreement" : "Accessibility Services Proposal")}.\n${proposalLinks ? `Open ${documentLabel.toLowerCase()}:\n${proposalLinks}` : "Recipients received their private link by email."}`,
           is_internal: false
         })
       });
@@ -341,9 +346,13 @@ export async function POST(request) {
 
     const emailResults = await Promise.all((recipientRows || []).map(async (recipient) => {
       const signingUrl = `${origin}/sign/${recipient.signing_token}`;
-      const documentArticle = documentKind === "mnda" ? "an MNDA" : documentKind === "uploaded" ? "an uploaded proposal" : "a proposal";
-      const documentNoun = documentKind === "mnda" ? "MNDA" : documentKind === "uploaded" ? "uploaded proposal" : "proposal";
-      const emailText = `Hi ${recipient.name || "there"},\n\n${documentArticle} is ready for your review: ${document.title || (documentKind === "mnda" ? "Mutual Confidentiality and Non-Disclosure Agreement" : "Accessibility Services Proposal")}.\n\nOpen the ${documentNoun} here:\n${signingUrl}\n\nYou can reply to this email to continue the same conversation.`;
+      const documentArticle = ["mnda", "uploaded-mnda"].includes(documentKind)
+        ? (documentKind === "uploaded-mnda" ? "an uploaded MNDA" : "an MNDA")
+        : documentKind === "uploaded" ? "an uploaded proposal" : "a proposal";
+      const documentNoun = ["mnda", "uploaded-mnda"].includes(documentKind)
+        ? (documentKind === "uploaded-mnda" ? "uploaded MNDA" : "MNDA")
+        : documentKind === "uploaded" ? "uploaded proposal" : "proposal";
+      const emailText = `Hi ${recipient.name || "there"},\n\n${documentArticle} is ready for your review: ${document.title || (["mnda", "uploaded-mnda"].includes(documentKind) ? "Mutual Confidentiality and Non-Disclosure Agreement" : "Accessibility Services Proposal")}.\n\nOpen the ${documentNoun} here:\n${signingUrl}\n\nYou can reply to this email to continue the same conversation.`;
       const protonResult = requestRow
         ? await sendProtonOutbound({
           requestRow,

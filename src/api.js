@@ -1727,7 +1727,7 @@ export async function uploadRequestAttachment({ request, profile, file }) {
   if (error) throw error;
 }
 
-export async function uploadSignatureDocumentFile({ request, file }) {
+export async function uploadSignatureDocumentFile({ request, file, documentKind = "uploaded" }) {
   if (!request?.id || !request?.client_id || !file) {
     throw new Error("Choose a Word document before continuing.");
   }
@@ -1748,6 +1748,7 @@ export async function uploadSignatureDocumentFile({ request, file }) {
       fileName,
       mimeType: file.type || "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
       fileSize: file.size,
+      documentKind,
       previewUrl: URL.createObjectURL(file)
     };
   }
@@ -1761,6 +1762,7 @@ export async function uploadSignatureDocumentFile({ request, file }) {
         fileName,
         mimeType: file.type || "application/octet-stream",
         fileSize: file.size,
+        documentKind,
         base64: await fileToBase64(file)
       })
     });
@@ -1781,7 +1783,8 @@ export async function uploadSignatureDocumentFile({ request, file }) {
     storagePath,
     fileName,
     mimeType: file.type || "application/octet-stream",
-    fileSize: file.size
+    fileSize: file.size,
+    documentKind
   };
 }
 
@@ -1833,13 +1836,19 @@ export async function createSignatureDocument({
       const parsedAgreement = JSON.parse(String(agreementText || ""));
       demoDocumentKind = parsedAgreement?.documentKind === "mnda" || parsedAgreement?.kind === "accessible_mnda_v1"
         ? "mnda"
-        : parsedAgreement?.documentKind === "uploaded" || parsedAgreement?.kind === "uploaded_document_v1"
-          ? "uploaded"
+        : parsedAgreement?.documentKind === "uploaded-mnda" || parsedAgreement?.kind === "uploaded_mnda_v1"
+          ? "uploaded-mnda"
+          : parsedAgreement?.documentKind === "uploaded" || parsedAgreement?.kind === "uploaded_document_v1"
+            ? "uploaded"
           : "proposal";
     } catch {
       demoDocumentKind = "proposal";
     }
-    const demoDocumentLabel = demoDocumentKind === "mnda" ? "MNDA" : demoDocumentKind === "uploaded" ? "Uploaded proposal" : "Proposal";
+    const demoDocumentLabel = demoDocumentKind === "mnda"
+      ? "MNDA"
+      : demoDocumentKind === "uploaded-mnda"
+        ? "Uploaded MNDA"
+        : demoDocumentKind === "uploaded" ? "Uploaded proposal" : "Proposal";
     demoSignatureDocuments.unshift(document);
     demoMessages.push({
       id: crypto.randomUUID(),
@@ -1860,7 +1869,7 @@ export async function createSignatureDocument({
       title,
       agreementText,
       ...(uploadedFile ? {
-        documentKind: "uploaded",
+        documentKind: uploadedFile.documentKind || "uploaded",
         bucketName: uploadedFile.bucketName,
         storagePath: uploadedFile.storagePath,
         fileName: uploadedFile.fileName,
