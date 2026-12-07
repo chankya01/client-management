@@ -3340,9 +3340,15 @@ a {
 .signature-document-header-actions {
   align-items: center;
   display: inline-flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   gap: 12px;
   justify-content: flex-end;
+  min-width: max-content;
+}
+
+.signature-document-header-actions button {
+  flex: 0 0 auto;
+  white-space: nowrap;
 }
 
 .uploaded-proposal-file {

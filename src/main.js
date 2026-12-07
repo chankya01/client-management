@@ -3716,7 +3716,7 @@ function signatureDocumentsPage({ forcedKind = "" } = {}) {
         ${isInternal() ? `
           <div class="signature-document-header-actions">
             <button class="primary" type="button" data-show-proposal-form="${documentKind === "mnda" ? "mnda" : "proposal"}">Add ${documentKind === "mnda" ? "MNDA" : "Proposal"}</button>
-            ${documentKind !== "mnda" ? `<button class="secondary" type="button" data-show-proposal-form="uploaded">Upload Word Proposal</button>` : ""}
+            <button class="secondary" type="button" data-show-proposal-form="uploaded">Upload Word Proposal</button>
           </div>
         ` : ""}
       </div>
