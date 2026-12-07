@@ -2859,6 +2859,9 @@ function proposalViewerModal() {
   const uploadedFileUrl = isDraft
     ? details.uploadedFileUrl || ""
     : proposalDocument?.document_url || "";
+  const uploadedOfficeViewerUrl = uploadedFileUrl && !uploadedFileUrl.startsWith("blob:")
+    ? officeDocumentViewerUrl(uploadedFileUrl)
+    : "";
 
   return `
     <div class="proposal-viewer-backdrop" data-proposal-viewer-backdrop>
@@ -2881,14 +2884,16 @@ function proposalViewerModal() {
         <div class="proposal-viewer-document" data-proposal-viewer-document>
           ${uploadedDocument
             ? `<div class="uploaded-proposal-viewer">
-                <div class="uploaded-proposal-preview-card">
-                  <span class="uploaded-proposal-icon" aria-hidden="true">DOCX</span>
-                  <div>
-                    <h3>${escapeHtml(title)}</h3>
-                    <p>This ${uploadedDocumentLabel} was uploaded as an original Word document and will be signed without changing its content.</p>
-                    ${uploadedFileUrl ? `<a class="primary" href="${escapeHtml(uploadedFileUrl)}" download="${escapeHtml(details.uploadedFileName || title)}" target="_blank" rel="noopener noreferrer">Download Word ${uploadedDocumentLabel}</a>` : `<p class="helper">The Word file is not available for download yet.</p>`}
-                  </div>
-                </div>
+                ${uploadedOfficeViewerUrl
+                  ? `<iframe class="uploaded-proposal-document-frame" title="${escapeHtml(title)}" src="${escapeHtml(uploadedOfficeViewerUrl)}" loading="lazy"></iframe>`
+                  : `<div class="uploaded-proposal-preview-card">
+                      <span class="uploaded-proposal-icon" aria-hidden="true">DOCX</span>
+                      <div>
+                        <h3>${escapeHtml(title)}</h3>
+                        <p>The full Word preview becomes available after the document is saved. You can still download this original file without changing its content.</p>
+                      </div>
+                    </div>`}
+                ${uploadedFileUrl ? `<p class="uploaded-proposal-download"><a class="secondary" href="${escapeHtml(uploadedFileUrl)}" download="${escapeHtml(details.uploadedFileName || title)}" target="_blank" rel="noopener noreferrer">Download Word ${uploadedDocumentLabel}</a></p>` : `<p class="helper">The Word file is not available for download yet.</p>`}
               </div>`
             : standaloneMnda
             ? `<section class="proposal-preview-mnda"><h2>Mutual Confidentiality and Non-Disclosure Agreement</h2>${renderMndaTerms(details, { editable: isDraft })}</section>`
