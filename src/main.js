@@ -2599,17 +2599,25 @@ function messageCard(message) {
     : (message.profiles?.full_name || "Team Member");
   const attachment = message.attachment;
   const messageText = displayMessageText(message.message);
-  const messageHtml = sanitizeRichTextHtml(stripQuotedReplyHtml(message.message_html || ""));
-  const isLongMessage = messageText.length > 420 || messageText.split(/\r?\n/).length > 8;
+  const sanitizedHtml = sanitizeRichTextHtml(stripQuotedReplyHtml(message.message_html || ""));
+  // The rich body can contain more content than the plain-text alternative.
+  // Base expansion on the body actually displayed, including HTML-only mail.
+  const htmlBody = document.createElement("div");
+  htmlBody.innerHTML = sanitizedHtml;
+  const messageHtml = htmlBody.textContent.trim() ? sanitizedHtml : "";
+  const displayedText = messageHtml ? htmlBody.textContent : messageText;
+  const isLongMessage = displayedText.length > 420
+    || displayedText.split(/\r?\n/).length > 8
+    || htmlBody.querySelectorAll("p, div, li, br").length > 8;
   return `
     <article class="message-card ${isClient ? "client" : "team"}">
       <div class="message-head">
         <span class="sender ${isClient ? "client-name" : ""}">${escapeHtml(sender)}</span>
         <time class="time">${formatTime(message.created_at)}</time>
       </div>
-      ${messageText && messageText !== "Attachment" ? `
+      ${messageHtml || (messageText && messageText !== "Attachment") ? `
         <div class="message-text ${isLongMessage ? "is-collapsed" : ""}" data-message-text>${messageHtml || formatMessageText(messageText)}</div>
-        ${isLongMessage ? `<button class="message-toggle" type="button" data-action="toggle-message">Show More</button>` : ""}
+        ${isLongMessage ? `<button class="message-toggle" type="button" data-action="toggle-message" aria-expanded="false">Show More</button>` : ""}
       ` : ""}
       ${attachment ? attachmentCard(attachment) : ""}
     </article>
@@ -7032,6 +7040,7 @@ function attachEvents() {
       if (!text) return;
       const isCollapsed = text.classList.toggle("is-collapsed");
       button.textContent = isCollapsed ? "Show More" : "Show Less";
+      button.setAttribute("aria-expanded", String(!isCollapsed));
     });
   });
 

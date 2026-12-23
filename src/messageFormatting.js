@@ -13,6 +13,7 @@ function safeHref(value) {
  * and sent to email recipients.
  */
 export function sanitizeRichTextHtml(value) {
+  const openTags = [];
   let html = String(value || "")
     .replace(/<!--([\s\S]*?)-->/g, "")
     .replace(/<\s*(script|style|iframe|object|embed|form|svg|math)[^>]*>[\s\S]*?<\/\s*\1\s*>/gi, "");
@@ -21,18 +22,19 @@ export function sanitizeRichTextHtml(value) {
     const tag = String(rawTag).toLowerCase();
     const isClosing = /^<\//.test(match);
     if (isClosing) {
-      if (tag === "a" || tag === "ul" || tag === "ol" || tag === "li" || ALLOWED_BLOCK_TAGS.has(tag) || ALLOWED_INLINE_TAGS.has(tag)) {
-        return `</${tag}>`;
-      }
-      return "";
+      const index = openTags.lastIndexOf(tag);
+      if (index < 0) return "";
+      return openTags.splice(index).reverse().map((openTag) => `</${openTag}>`).join("");
     }
 
     if (tag === "ul" || tag === "ol" || tag === "li" || ALLOWED_BLOCK_TAGS.has(tag) || ALLOWED_INLINE_TAGS.has(tag)) {
+      if (tag !== "br") openTags.push(tag);
       return `<${tag}>`;
     }
     if (tag === "a") {
       const hrefMatch = String(rawAttributes).match(/\bhref\s*=\s*["']([^"']+)["']/i);
       const href = safeHref(hrefMatch?.[1]);
+      if (href) openTags.push(tag);
       return href
         ? `<a href="${escapeAttribute(href)}" target="_blank" rel="noopener noreferrer">`
         : "";
@@ -40,26 +42,29 @@ export function sanitizeRichTextHtml(value) {
     return "";
   });
 
+  // Quote removal can cut through nested email wrappers. Close every retained
+  // element so expansion controls and the composer stay outside the message.
+  // This also repairs already-saved fragments from earlier imports.
+  html += openTags.reverse().map((tag) => `</${tag}>`).join("");
   return linkifyPlainUrls(html).trim();
 }
 
 /**
  * Remove the quoted history that mail clients append to replies while
  * preserving the formatting of the new message. This is deliberately
- * conservative: known quote containers are removed first, then an
- * attribution marker at the start of a block truncates the remainder.
+ * conservative: only explicit mail quote containers or a reply attribution
+ * mark the start of history. Ordinary blockquotes may be part of the reply.
+ * Pass the result through sanitizeRichTextHtml to close any cut wrappers.
  */
 export function stripQuotedReplyHtml(value) {
   let html = String(value || "");
   if (!html.trim()) return "";
 
-  html = html
-    .replace(/<blockquote\b[^>]*>[\s\S]*?<\/blockquote>/gi, "")
-    .replace(/<div\b[^>]*(?:class|id)=["'][^"']*(?:gmail_quote|yahoo_quoted|protonmail_quote)[^"']*["'][^>]*>[\s\S]*?<\/div>\s*$/i, "")
-    .replace(/<div\b[^>]*class=["'][^"']*moz-cite-prefix[^"']*["'][^>]*>[\s\S]*?<\/div>/gi, "");
-
-  const marker = html.match(/(?:<div\b[^>]*>|<p\b[^>]*>|<br\s*\/?\s*>|^)\s*(?:-{2,}\s*Original Message\s*-{2,}|On\b[\s\S]{0,700}?\bwrote\s*:)/i);
-  if (marker?.index > 0) html = html.slice(0, marker.index);
+  const quoteContainer = html.match(/<(?:div|blockquote)\b[^>]*(?:class|id)\s*=\s*["'][^"']*\b(?:gmail_quote|yahoo_quoted|protonmail_quote|moz-cite-prefix)\b[^"']*["'][^>]*>|<blockquote\b[^>]*\btype\s*=\s*["']cite["'][^>]*>/i);
+  // Do not let "On ... wrote:" span unrelated paragraphs in the new message.
+  const marker = html.match(/(?:<div\b[^>]*>|<p\b[^>]*>|<br\s*\/?\s*>|^)\s*(?:-{2,}\s*Original Message\s*-{2,}|On\b(?:(?!<\/?(?:div|p|blockquote|ul|ol|li|h[1-6])\b)[\s\S]){0,700}?\bwrote\s*:)/i);
+  const quoteStarts = [quoteContainer?.index, marker?.index].filter((index) => index !== undefined);
+  if (quoteStarts.length) html = html.slice(0, Math.min(...quoteStarts));
   return html.trim();
 }
 
