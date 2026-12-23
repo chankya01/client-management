@@ -46,7 +46,7 @@ import {
   uploadRequestAttachment
 } from "./api.js";
 import { supabase } from "./supabase.js";
-import { richTextHtmlFromPlainText, sanitizeRichTextHtml } from "./messageFormatting.js";
+import { richTextHtmlFromPlainText, sanitizeRichTextHtml, stripQuotedReplyHtml } from "./messageFormatting.js";
 
 const root = document.getElementById("root");
 const APP_NAME = "Clients";
@@ -2599,7 +2599,7 @@ function messageCard(message) {
     : (message.profiles?.full_name || "Team Member");
   const attachment = message.attachment;
   const messageText = displayMessageText(message.message);
-  const messageHtml = sanitizeRichTextHtml(message.message_html || "");
+  const messageHtml = sanitizeRichTextHtml(stripQuotedReplyHtml(message.message_html || ""));
   const isLongMessage = messageText.length > 420 || messageText.split(/\r?\n/).length > 8;
   return `
     <article class="message-card ${isClient ? "client" : "team"}">

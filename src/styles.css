@@ -286,6 +286,7 @@ body:has(.admin-page) main {
 
 body:has(.client-message-layout) main {
   width: min(100%, 1120px);
+  padding-bottom: 160px;
 }
 
 h1 {
@@ -1532,6 +1533,16 @@ button:disabled,
   align-items: start;
 }
 
+.message-layout > section,
+.client-message-layout > section,
+.composer,
+.message-editor-shell,
+.message-editor {
+  box-sizing: border-box;
+  min-width: 0;
+  max-width: 100%;
+}
+
 .message-request-list {
   position: sticky;
   top: 92px;
@@ -1718,6 +1729,10 @@ button:disabled,
     padding: 36px 18px 72px;
   }
 
+  body:has(.client-message-layout) main {
+    padding-bottom: 160px;
+  }
+
   .metric-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
@@ -1820,6 +1835,10 @@ button:disabled,
   body:has(.admin-page) main,
   body:has(.client-message-layout) main {
     padding: 24px 12px 56px;
+  }
+
+  body:has(.client-message-layout) main {
+    padding-bottom: 160px;
   }
 
   h1 { font-size: 26px; }

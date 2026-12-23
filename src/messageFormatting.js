@@ -43,6 +43,26 @@ export function sanitizeRichTextHtml(value) {
   return linkifyPlainUrls(html).trim();
 }
 
+/**
+ * Remove the quoted history that mail clients append to replies while
+ * preserving the formatting of the new message. This is deliberately
+ * conservative: known quote containers are removed first, then an
+ * attribution marker at the start of a block truncates the remainder.
+ */
+export function stripQuotedReplyHtml(value) {
+  let html = String(value || "");
+  if (!html.trim()) return "";
+
+  html = html
+    .replace(/<blockquote\b[^>]*>[\s\S]*?<\/blockquote>/gi, "")
+    .replace(/<div\b[^>]*(?:class|id)=["'][^"']*(?:gmail_quote|yahoo_quoted|protonmail_quote)[^"']*["'][^>]*>[\s\S]*?<\/div>\s*$/i, "")
+    .replace(/<div\b[^>]*class=["'][^"']*moz-cite-prefix[^"']*["'][^>]*>[\s\S]*?<\/div>/gi, "");
+
+  const marker = html.match(/(?:<div\b[^>]*>|<p\b[^>]*>|<br\s*\/?\s*>|^)\s*(?:-{2,}\s*Original Message\s*-{2,}|On\b[\s\S]{0,700}?\bwrote\s*:)/i);
+  if (marker?.index > 0) html = html.slice(0, marker.index);
+  return html.trim();
+}
+
 function linkifyPlainUrls(html) {
   let insideAnchor = false;
   return String(html || "").split(/(<[^>]+>)/g).map((part) => {
